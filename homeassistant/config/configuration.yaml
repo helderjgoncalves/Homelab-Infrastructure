@@ -1,0 +1,40 @@
+# Sample: an invented configuration, not the live one.
+
+default_config:
+
+homeassistant:
+  name: Home
+  unit_system: metric
+  time_zone: Europe/Lisbon
+
+http:
+  server_host: 127.0.0.1
+  use_x_forwarded_for: true
+  trusted_proxies:
+    - 127.0.0.1
+
+recorder:
+  purge_keep_days: 14
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
+
+input_boolean:
+  guests:
+    name: Guests staying
+    icon: mdi:account-multiple
+
+input_datetime:
+  quiet_hours_start:
+    name: Quiet hours start
+    has_date: false
+    has_time: true
+
+template:
+  - binary_sensor:
+      - name: Laundry running
+        unique_id: laundry_running
+        device_class: running
+        state: "{{ states('sensor.washer_power') | float(0) > 5 }}"
+        delay_off: "00:03:00"

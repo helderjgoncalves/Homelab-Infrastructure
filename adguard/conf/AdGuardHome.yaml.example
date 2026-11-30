@@ -1,0 +1,49 @@
+# DNS resolvers, blocklists and DNS rewrites, as set in the AdGuard Home UI.
+
+dns:
+  upstream_dns:
+    - https://1.1.1.1/dns-query
+    - https://1.0.0.1/dns-query
+    - '[/__LOCAL_DOMAIN__/]__LAN_GATEWAY__'
+  bootstrap_dns:
+    - 1.1.1.1
+    - 1.0.0.1
+
+filtering:
+  rewrites:
+    - domain: '*.__PUBLIC_ZONE__'
+      answer: __NAS_IP__
+      enabled: true
+    - domain: www.__PUBLIC_ZONE__
+      answer: A
+      enabled: true
+    - domain: status.__PUBLIC_ZONE__
+      answer: A
+      enabled: true
+
+filters:
+  - enabled: true
+    id: 1
+    name: Steven Black — Fake News Hosts
+    url: https://raw.githubusercontent.com/StevenBlack/hosts/master/extensions/fakenews/hosts
+  - enabled: true
+    id: 3
+    name: HaGeZi Multi Pro
+    url: https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.txt
+  - enabled: true
+    id: 4
+    name: HaGeZi Threat Intelligence Feeds
+    url: https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.txt
+  - enabled: true
+    id: 5
+    name: Perflyst SmartTV Blocklist
+    url: https://raw.githubusercontent.com/Perflyst/PiHoleBlocklist/master/SmartTV.txt
+  - enabled: false
+    id: 6
+    name: HaGeZi DoH/VPN/Proxy Bypass
+    url: https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/doh-vpn-proxy-bypass.txt
+  - enabled: true
+    id: 1791285366
+    name: HaGeZi’s encrypted-DNS
+    url: https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/doh.txt
+

@@ -1,0 +1,56 @@
+# Sample: invented automations, not the live ones.
+
+- id: hallway_light_at_night
+  alias: Hallway light on motion at night
+  mode: restart
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.hallway_motion
+      to: "on"
+  conditions:
+    - condition: sun
+      after: sunset
+      before: sunrise
+  actions:
+    - action: light.turn_on
+      target:
+        entity_id: light.hallway
+      data:
+        brightness_pct: 20
+    - wait_for_trigger:
+        - trigger: state
+          entity_id: binary_sensor.hallway_motion
+          to: "off"
+          for: "00:02:00"
+    - action: light.turn_off
+      target:
+        entity_id: light.hallway
+
+- id: laundry_done
+  alias: Tell the phones when the laundry is done
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.laundry_running
+      from: "on"
+      to: "off"
+  actions:
+    - action: notify.notify
+      data:
+        title: Laundry
+        message: The washing machine has finished.
+
+- id: quiet_hours
+  alias: Lower the speaker volume during quiet hours
+  triggers:
+    - trigger: time
+      at: input_datetime.quiet_hours_start
+  conditions:
+    - condition: state
+      entity_id: input_boolean.guests
+      state: "off"
+  actions:
+    - action: media_player.volume_set
+      target:
+        entity_id: media_player.living_speaker
+      data:
+        volume_level: 0.2

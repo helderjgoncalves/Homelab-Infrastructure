@@ -1,0 +1,39 @@
+# What the public repo gets. A path no line matches is never published.
+#
+# One pattern per line, matched one path segment at a time ("*" never crosses
+# a "/"). A trailing "/" takes the whole folder. "!" keeps a path out again.
+# The last matching line wins.
+#
+# Rule: publish nothing that would help an attack (access tiers, allowed
+# ranges, entry points, credentials' whereabouts), and keep Home Assistant
+# automations and household routines private. Hostnames are public anyway
+# through Certificate Transparency; how access is controlled is not.
+
+README.md
+.gitattributes
+.gitignore
+.yamllint.yml
+.github/workflows/validate.yml
+
+*/docker-compose.yml
+*/compose.yaml
+*/.env.example
+
+# Documents an SSH entry point.
+!devbox/
+# Host plumbing for the DNS container: macvlan, shim, boot hook.
+!nas-host/
+
+updates/
+media-automation/
+music/
+
+# DNS design notes and the resolver/blocklist template (placeholder tokens).
+adguard/README.md
+adguard/conf/AdGuardHome.yaml.example
+
+# The publisher itself, without the real values it replaces.
+tools/publish-public/
+!tools/publish-public/replacements.txt
+!tools/publish-public/forbidden.txt
+!tools/publish-public/fake/

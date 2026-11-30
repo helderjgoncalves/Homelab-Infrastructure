@@ -1,0 +1,32 @@
+# Sample: an invented start page, not the live one.
+title: Homelab
+subtitle: Start page
+header: true
+footer: false
+columns: "3"
+
+services:
+  - name: Media
+    icon: fas fa-photo-film
+    items:
+      - name: Gallery
+        subtitle: Photos and phone backup
+        url: https://gallery.example.com
+  - name: Operations
+    icon: fas fa-gears
+    items:
+      - name: Stacks
+        subtitle: Compose stacks
+        url: https://stacks.example.com
+      - name: Uptime
+        subtitle: Liveness probes
+        url: https://uptime.example.com
+      - name: Metrics
+        subtitle: Host and container metrics
+        url: https://metrics.example.com
+  - name: Alerts
+    icon: fas fa-bell
+    items:
+      - name: Notify
+        subtitle: Push notifications
+        url: https://notify.example.com

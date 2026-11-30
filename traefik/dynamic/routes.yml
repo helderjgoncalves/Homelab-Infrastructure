@@ -1,0 +1,64 @@
+# Sample: invented hostnames and tiers, not the live routes.
+#
+# One router + one service per hostname. Adding a service:
+#   1. copy a block below, change the name, host and URL
+#   2. save — Traefik reloads and issues the cert on its own
+http:
+  routers:
+    # --- Public (reachable through the tunnel) ---
+    gallery:
+      rule: Host(`gallery.example.com`)
+      service: gallery
+    notify:
+      rule: Host(`notify.example.com`)
+      service: notify
+
+    # --- Private (LAN + VPN) ---
+    stacks:
+      rule: Host(`stacks.example.com`)
+      service: stacks
+      middlewares: [private]
+    uptime:
+      rule: Host(`uptime.example.com`)
+      service: uptime
+      middlewares: [private]
+    metrics:
+      rule: Host(`metrics.example.com`)
+      service: metrics
+      middlewares: [private]
+    start:
+      rule: Host(`start.example.com`)
+      service: start
+      middlewares: [private]
+
+    # --- LAN only ---
+    proxy:
+      rule: Host(`proxy.example.com`)
+      service: api@internal
+      middlewares: [lan-only]
+
+  services:
+    gallery:
+      loadBalancer:
+        servers:
+          - url: http://127.0.0.1:2283
+    notify:
+      loadBalancer:
+        servers:
+          - url: http://127.0.0.1:8088
+    stacks:
+      loadBalancer:
+        servers:
+          - url: http://127.0.0.1:5001
+    uptime:
+      loadBalancer:
+        servers:
+          - url: http://127.0.0.1:3001
+    metrics:
+      loadBalancer:
+        servers:
+          - url: http://127.0.0.1:8090
+    start:
+      loadBalancer:
+        servers:
+          - url: http://127.0.0.1:8085

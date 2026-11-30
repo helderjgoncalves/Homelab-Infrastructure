@@ -1,0 +1,29 @@
+# Sample: invented address ranges, not the live access rules.
+http:
+  middlewares:
+    # Applied to every router on websecure (see the entrypoint flags).
+    hsts:
+      headers:
+        stsSeconds: 63072000
+
+    # Access layers. Tunnel traffic arrives from the tunnel container's
+    # address, so both also keep a router off the internet.
+    #
+    # private: LAN + VPN clients.
+    private:
+      ipAllowList:
+        sourceRange:
+          - 10.138.48.0/24
+          - 10.99.0.0/24
+
+    # lan-only: home LAN only, not over the VPN.
+    lan-only:
+      ipAllowList:
+        sourceRange:
+          - 10.138.48.0/24
+
+    # deny: no client can come from 255.255.255.255, so every request gets 403.
+    deny:
+      ipAllowList:
+        sourceRange:
+          - 255.255.255.255/32

@@ -1,0 +1,37 @@
+name: uptime-kuma
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:2
+    container_name: uptime-kuma
+    restart: always
+    ports:
+      - 127.0.0.1:3001:3001
+    volumes:
+      - .:/app/data
+    environment:
+      - TZ=Europe/Lisbon
+      - UMASK=0022
+    networks:
+      - kuma_network
+      # Docker monitors use the "Docker NAS" host, http://socket-proxy:2375.
+      - socket-proxy
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -f
+        - http://localhost:3001
+      interval: 120s
+      retries: 3
+      start_period: 30s
+      timeout: 5s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+networks:
+  kuma_network:
+    driver: bridge
+  socket-proxy:
+    external: true
