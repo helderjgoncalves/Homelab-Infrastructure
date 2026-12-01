@@ -66,13 +66,13 @@ search() {
       sleep 5
     done
   done
-  for command in ImportListSync MissingMoviesSearch; do
+  for command in ImportListSync MissingMoviesSearch CutoffUnmetMoviesSearch; do
     api radarr 7878 /api/v3/command "{\"name\":\"$command\"}" > /dev/null || log "search: radarr $command failed"
   done
-  for command in ImportListSync MissingEpisodeSearch; do
+  for command in ImportListSync MissingEpisodeSearch CutoffUnmetEpisodeSearch; do
     api sonarr 8989 /api/v3/command "{\"name\":\"$command\"}" > /dev/null || log "search: sonarr $command failed"
   done
-  log "search: watchlist sync and missing search queued"
+  log "search: watchlist sync, missing and cutoff unmet search queued"
 }
 
 # An argument wins over SSH_ORIGINAL_COMMAND: start runs "search" in the

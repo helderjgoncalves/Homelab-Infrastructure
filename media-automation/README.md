@@ -27,9 +27,9 @@ Plex runs natively on the NAS and picks up new files by watching its folders.
 The stack runs only when it is needed, and Home Assistant holds the rule.
 
 - **Start** (`docker start`) also asks Radarr and Sonarr to search for
-  everything missing. While the stack is off their RSS sync misses releases,
-  so every start searches. Seerr picks up new Watchlist titles within 3
-  minutes of starting.
+  everything missing and for upgrades (cutoff unmet). While the stack is off
+  their RSS sync misses releases, so every start searches. Seerr picks up new
+  Watchlist titles within 3 minutes of starting.
 - **Downloading** counts only items Radarr or Sonarr report as moving (or
   importing). A stalled torrent with no seeds is a warning there, so it never
   keeps the stack on; the next wake searches again.
@@ -93,6 +93,56 @@ before the run that would delete it.
 Test a rule against a title, without changing anything, with
 `POST /api/rules/test` and `{"rulegroupId": <id>, "mediaId": "<Plex id>"}`.
 
+## Quality profile
+
+Seerr sends every request to "Custom Quality" (id 7) in Radarr and Sonarr.
+Target: 4K WEB-DL with Dolby Vision (or HDR10+) and Atmos, from official
+releases only. Custom formats come from the TRaSH Guides JSON, scored by hand.
+
+Quality ladder, best first (a group is one rank; the scores pick inside it):
+
+- Radarr: 2160p (WEB-DL, WEBRip, Bluray encode), Remux-2160p, 1080p (WEB,
+  Bluray, Remux), 720p, SD. Cutoff Remux-2160p, cutoff score 1500.
+- Sonarr: 2160p (no remux: a season is too big), 1080p (WEB, Bluray, Remux),
+  HDTV-1080p, 720p, HDTV-720p, SD. Cutoff 2160p, cutoff score 500.
+- No CAM, TELESYNC, TELECINE, WORKPRINT, DVDSCR, REGIONAL; no HDTV in Radarr.
+
+Scores:
+
+| Custom format | Score |
+|---|---|
+| HDR (any) | +500 |
+| DV Boost / HDR10+ Boost | +1100 / +1000 |
+| DV without HDR fallback | -1200 |
+| Atmos (DD+, TrueHD, undefined) | +300 |
+| Remux 2160p (Radarr) | +1500 |
+| Remux 1080p | -400 |
+| WEB / Bluray tiers 01, 02, 03 | +100, +75, +50 |
+| iT, ATVP, MA / AMZN, DSNP, NF, MAX | +50 / +25 |
+| SDR (2160p), Upscaled, BR-DISK, 3D, Extras, Bad Dual Groups | -10000 |
+| LQ, LQ (Release Title), Retags, No-RlsGroup, Obfuscated, AV1 | -400 |
+
+Minimum score -1000, upgrade step 600. What that means:
+
+- First grab: 4K with DV or HDR10+ and Atmos, then any 4K HDR, then a 4K
+  remux (Radarr) when nothing else exists, then 1080p (an encode before a
+  remux).
+- Upgrades: 720p to 1080p, 1080p (remux too) to 4K HDR, 4K HDR10 to DV once.
+  Never from DV, HDR10+ or a 4K remux, never 1080p to 1080p, never for audio
+  or group alone (at most +450, under the 600 step).
+- LQ is -400, not -10000: TRaSH lists BTM, OFT and Ben The Men, which made
+  good files here. It loses to an official release but never forces a
+  re-download.
+- Radarr's cutoff unmet list checks quality only, so a file below the cutoff
+  score (an SDR 4K file, say) upgrades only through RSS or a manual search.
+- Delay profile: 24 h for both protocols, skipped at score 1500 (Radarr) or
+  500 (Sonarr), so a DV 4K release is grabbed at once.
+- Sizes (MB/min, min/preferred/max): Radarr 4K 25/170/300, 1080p 8/60-70/150,
+  720p 4/35/80; Sonarr 4K 15/100/250, 1080p 5/35-40/100-120, 720p 3/20/60.
+  Remuxes are unlimited.
+- "Custom Quality (no upgrades)" (Sonarr) is the same profile with upgrades
+  off, for shows to keep as they are (Little House on the Prairie).
+
 ## Storage
 
 ```
@@ -146,8 +196,10 @@ Once qBittorrent is confirmed healthy with all torrents present, the old
   - Root folder: `/data/media/movies` / `/data/media/tv`.
   - Media Management: hardlinks on (default), "Unmonitor deleted" on.
   - No import lists: the Watchlist reaches them through Seerr.
+  - Quality profile "Custom Quality", see [Quality profile](#quality-profile).
 - **Seerr:** sign in with the Plex owner account; add Radarr (`radarr:7878`,
-  Ultra-HD/HD-1080p) and Sonarr (`sonarr:8989`, root `/data/media/tv`); turn on
+  "Custom Quality", minimum availability "Released") and Sonarr
+  (`sonarr:8989`, "Custom Quality", root `/data/media/tv`); turn on
   Watchlist sync for movies and series in the user's settings; create local
   users for managed Plex profiles.
 - **Maintainerr:** connect Plex over SSL (Plex requires it; pick the
