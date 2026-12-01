@@ -1,8 +1,7 @@
-"""Mail in the same shape as the trips form: one card, inline styles, icons attached inline."""
+"""Mail in the same shape as the trips form: one card, inline styles, icons linked from the public repo."""
 
 from __future__ import annotations
 
-import base64
 import json
 import re
 import urllib.error
@@ -14,6 +13,9 @@ from .verdict import HELD_AI, HELD_BREAKING
 
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif"
 ICONS = Path(__file__).resolve().parents[1] / "icons"
+# The repo is public. Gmail fetches a linked image through its proxy and caches it, where an attached one loads on every open.
+# An icon shows only once it is pushed to main.
+ICON_URL = "https://raw.githubusercontent.com/helderjgoncalves/Homelab-Infrastructure/main/updates/icons"
 # One sentence on who found breaking changes, after "install it by hand".
 FOUND = {HELD_AI: "Breaking changes detected by AI.", HELD_BREAKING: "Breaking changes detected in the notes."}
 DARK = """
@@ -122,6 +124,8 @@ def todo(actions: tuple[str, ...]) -> str:
 class Issue:
     name: str
     detail: str
+    # A pull the registry was too busy for or could not be reached for. Nothing changed, and the next morning tries again.
+    passing: bool = False
 
     @property
     def title(self) -> str:
@@ -234,9 +238,6 @@ def send(letter: Letter, env: dict[str, str]) -> None:
         "text": letter.text,
         "html": letter.html,
     }
-    icons = _inline_icons(letter.html)
-    if icons:
-        body["attachments"] = icons
     payload = json.dumps(body).encode()
     request = urllib.request.Request(
         "https://api.resend.com/emails",
@@ -370,28 +371,9 @@ def _icon_cell(key: str, border: str) -> str:
         return ""
     return (
         f'<td width="34" valign="top" style="width:34px;padding:9px 10px 8px 0;{border}">'
-        f'<img src="cid:{key}" width="24" height="24" alt="" '
+        f'<img src="{ICON_URL}/{key}.png" width="24" height="24" alt="" '
         'style="display:block;width:24px;height:24px;border:0;border-radius:6px;"></td>'
     )
-
-
-def _inline_icons(html: str) -> list[dict]:
-    icons = []
-    seen: set[str] = set()
-    for key in re.findall(r'src="cid:([^"]+)"', html):
-        if key in seen:
-            continue
-        seen.add(key)
-        path = ICONS / f"{key}.png"
-        if not path.is_file():
-            continue
-        icons.append({
-            "filename": path.name,
-            "content": base64.b64encode(path.read_bytes()).decode(),
-            "content_type": "image/png",
-            "content_id": key,
-        })
-    return icons
 
 
 def _bump_value(bump: Bump) -> str:

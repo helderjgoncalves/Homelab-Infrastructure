@@ -21,8 +21,29 @@ API = "1.41"
 HERE = Path(__file__).resolve().parents[1]
 STACKS = HERE.parent
 SOCKET = "/var/run/docker.sock"
-PULL_ATTEMPTS = 3
-PULL_PAUSE = 30
+# Seconds before each new try of a pull the registry was too busy for, or could not be reached.
+PULL_PAUSES = (30, 60, 120)
+# Seconds a whole run may spend on such pulls, failed tries and pauses alike, so it still reaches the media stack before Home
+# Assistant stops it at 11:15.
+PULL_WAIT = 300
+# Errors of a busy or unreachable registry, as Docker words them. The same pull usually goes through a little later.
+# Connection errors only in Go's form: Python words a dead Docker socket "Connection refused" too, and that must fail at once.
+PASSING = (
+    "toomanyrequests",
+    "too many requests",
+    "context deadline exceeded",
+    "i/o timeout",
+    "tls handshake timeout",
+    "read: connection reset",
+    "connect: connection refused",
+    "unexpected eof",
+    "no such host",
+    "server misbehaving",
+    "500 internal server error",
+    "502 bad gateway",
+    "503 service unavailable",
+    "504 gateway timeout",
+)
 
 
 class DockerError(RuntimeError):
@@ -64,22 +85,10 @@ def last_line(text: str) -> str:
     return ""
 
 
-def rate_limited(error: str) -> bool:
+def passing(error: str) -> bool:
+    """The registry was busy or out of reach: nothing is wrong with the image, and a later pull usually works."""
     text = error.lower()
-    return "toomanyrequests" in text or "too many requests" in text
-
-
-def retry_rate_limit(what: str, action) -> None:
-    """A registry that answers "too many requests" usually lets the same pull through a moment later."""
-    for attempt in range(1, PULL_ATTEMPTS + 1):
-        try:
-            action()
-            return
-        except DockerError as exc:
-            if attempt == PULL_ATTEMPTS or not rate_limited(str(exc)):
-                raise
-            log(f"{what} was rate limited by the registry, trying again in {PULL_PAUSE} seconds")
-            time.sleep(PULL_PAUSE)
+    return any(marker in text for marker in PASSING)
 
 
 def api_prefix(version_info: dict) -> str:
@@ -102,6 +111,8 @@ class Docker:
         self.socket_path = socket_path
         self.compose_container = compose_container
         self._prefix: str | None = None
+        # Seconds this run already lost to busy or unreachable registries, out of PULL_WAIT.
+        self.waited = 0.0
 
     def names(self) -> set[str]:
         payload = self._request("GET", "/containers/json")
@@ -192,7 +203,27 @@ class Docker:
         return ((payload.get("Config") or {}).get("Labels") or {}).get("org.opencontainers.image.version") or ""
 
     def pull(self, ref: str) -> None:
-        retry_rate_limit(f"pull of {ref}", lambda: self._pull(ref))
+        self._retry(f"pull of {ref}", lambda: self._pull(ref))
+
+    def _retry(self, what: str, action) -> None:
+        """Try a pull again after each of PULL_PAUSES while the registry is busy or out of reach. Any other error fails at once."""
+        for pause in (*PULL_PAUSES, None):
+            began = time.monotonic()
+            try:
+                action()
+                return
+            except DockerError as exc:
+                if not passing(str(exc)):
+                    raise
+                self.waited += time.monotonic() - began
+                if pause is None:
+                    raise
+                if self.waited + pause > PULL_WAIT:
+                    log(f"{what} failed: {exc}. Not tried again: this run already lost {self.waited:.0f} seconds to registries")
+                    raise
+                log(f"{what} failed: {exc}. Trying again in {pause} seconds")
+                self.waited += pause
+                time.sleep(pause)
 
     def _pull(self, ref: str) -> None:
         name, tag = split_ref(ref)
@@ -233,7 +264,7 @@ class Docker:
                 raise DockerError(last_line(output) or f"compose exited {code}")
 
         if args[:1] == ("pull",):
-            retry_rate_limit(f"{stack.project} pull", once)
+            self._retry(f"{stack.project} pull", once)
         else:
             once()
 
@@ -256,9 +287,13 @@ class Docker:
         except DockerError:
             name, _, digest = image.partition("@")
             query = urllib.parse.urlencode({"fromImage": name, "tag": digest} if digest else {"fromImage": image})
-            status, data = self._open("POST", f"/images/create?{query}", None)
-            if status >= 300 or b'"error"' in data:
-                raise DockerError(last_line(data.decode(errors="replace")) or f"pull of {image} failed ({status})") from None
+
+            def once() -> None:
+                status, data = self._open("POST", f"/images/create?{query}", None)
+                if status >= 300 or b'"error"' in data:
+                    raise DockerError(last_line(data.decode(errors="replace")) or f"pull of {image} failed ({status})")
+
+            self._retry(f"pull of {image}", once)
 
     def run_once(self, image: str, cmd: list[str], *, entrypoint: list[str] | None = None, user: str = "", workdir: str = "",
                  env: list[str] | None = None, binds: list[str] | None = None, volumes_from: list[str] | None = None) -> tuple[int, str]:

@@ -7,6 +7,9 @@
 #     socket-proxy network (its "Docker NAS" host).
 #   - The Beszel agent runs on the host network and uses 127.0.0.1:2375.
 #
+# The updater (updates/) pulls :latest each morning. The healthcheck asks
+# /_ping, so an image that starts but stops answering is rolled back.
+#
 # Docs: https://github.com/linuxserver/docker-socket-proxy
 
 name: socket-proxy
@@ -28,6 +31,13 @@ services:
       - /run
     security_opt:
       - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2375/_ping"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 5s
     ports:
       - 127.0.0.1:2375:2375
     networks:

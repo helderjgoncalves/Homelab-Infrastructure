@@ -178,6 +178,52 @@ class FailureMailTests(StateTests):
         self.assertFalse(update.UNCHECKED.is_file())
         self.assertEqual(update._unchecked_issues([("plex", "down")], day + timedelta(days=3)), [])
 
+    BUSY = Issue("sonarr", "Pull of lscr.io/linuxserver/sonarr:latest failed. The running container was not changed. toomanyrequests", True)
+
+    def passing(self, day: date, issues=(), pulled=()) -> list[Issue]:
+        return update._passing_issues(list(issues), list(pulled), day)
+
+    def test_a_busy_registry_is_mailed_only_the_second_morning(self):
+        day = date(2026, 11, 30)
+        self.report(day, issues=self.passing(day, [self.BUSY]))
+        self.assertEqual(self.subjects(), [])
+        second = self.passing(day + timedelta(days=1), [self.BUSY])
+        self.assertIn("since 2026-11-30", second[0].detail)
+        self.report(day + timedelta(days=1), issues=second)
+        self.assertEqual(self.subjects(), ["Container update failed"])
+
+    def test_a_busy_registry_with_a_new_error_text_is_not_mailed_again(self):
+        day = date(2026, 11, 30)
+        for offset, error in enumerate(("toomanyrequests", "toomanyrequests: retry-after: 1s", "context deadline exceeded")):
+            issue = replace(self.BUSY, detail=f"Pull failed. {error}")
+            self.report(day + timedelta(days=offset), issues=self.passing(day + timedelta(days=offset), [issue]))
+        self.assertEqual(self.subjects(), ["Container update failed"])
+
+    def test_a_pull_that_works_again_starts_over(self):
+        day = date(2026, 11, 30)
+        self.passing(day, [self.BUSY])
+        self.assertEqual(self.passing(day + timedelta(days=1), pulled=["sonarr"]), [])
+        self.assertFalse(update.PULL_RETRY.is_file())
+        self.assertEqual(self.passing(day + timedelta(days=2), [self.BUSY]), [])
+
+    def test_an_app_not_pulled_keeps_the_day_it_first_failed(self):
+        day = date(2026, 11, 30)
+        self.passing(day, [self.BUSY])
+        self.passing(day + timedelta(days=1))
+        self.passing(day + timedelta(days=2))
+        third = self.passing(day + timedelta(days=3), [self.BUSY])
+        self.assertIn("since 2026-11-30", third[0].detail)
+
+    def test_an_old_failure_of_an_app_no_longer_pulled_is_forgotten(self):
+        day = date(2026, 11, 30)
+        self.passing(day, [self.BUSY])
+        self.passing(day + timedelta(days=update.PULL_RETRY_DAYS))
+        self.assertFalse(update.PULL_RETRY.is_file())
+
+    def test_other_failures_are_mailed_the_first_morning(self):
+        day = date(2026, 11, 30)
+        self.assertEqual(self.passing(day, [self.PULL, self.BUSY]), [self.PULL])
+
     def test_every_failure_is_logged_each_morning_with_its_error(self):
         day = date(2026, 11, 16)
         for offset in range(2):
@@ -225,6 +271,15 @@ class MainTests(MainCase):
         update.main(["--digest"])
         self.assertEqual(self.docker.pruned, 1)
         self.assertFalse(update.PRUNE_ERROR.is_file())
+
+    def test_a_morning_waits_a_day_before_mailing_a_busy_registry(self):
+        self.outcome = Outcome(issues=[FailureMailTests.BUSY])
+        update.main([])
+        self.assertEqual(self.subjects(), [])
+        self.outcome = Outcome(issues=[FailureMailTests.BUSY])
+        with mock.patch.dict(os.environ, {"UPDATE_TODAY": "2026-11-16", "UPDATE_WDAY": "1"}):
+            update.main([])
+        self.assertEqual(self.subjects(), ["Container update failed"])
 
     def test_a_stopped_run_keeps_what_already_moved(self):
         def stopped(_docker, _config, _dry, _rejected, outcome, _judge=None):

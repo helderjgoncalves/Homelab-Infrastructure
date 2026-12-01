@@ -124,6 +124,21 @@ class RollbackTests(unittest.TestCase):
         self.assertIn("Restoring the previous image failed", outcome.issues[0].detail)
         self.assertIn(HOLD_NOTE, outcome.issues[0].detail)
 
+    def test_a_pull_on_a_busy_registry_is_a_passing_failure(self):
+        docker = traefik()
+        outcome = Outcome()
+        with mock.patch.object(docker, "compose", side_effect=DockerError("toomanyrequests: retry-after: 605.046µs")):
+            bump_traefik(docker, outcome)
+        self.assertTrue(outcome.issues[0].passing)
+        self.assertIn("The running container was not changed", outcome.issues[0].detail)
+        self.assertEqual(outcome.pulled, [])
+
+    def test_a_pull_that_works_is_remembered(self):
+        outcome = Outcome()
+        bump_traefik(traefik(remote="old"), outcome)
+        self.assertEqual(outcome.pulled, ["traefik"])
+        self.assertEqual(outcome.issues, [])
+
     def test_image_keeps_an_app_on_its_tag(self):
         docker = traefik(image="traefik:v4")
         outcome = Outcome()
@@ -285,6 +300,8 @@ class ImmichTests(unittest.TestCase):
         self.assertFalse([call for call in self.docker.calls if call[0] == "compose"])
         self.assertFalse([call for call in self.docker.calls if call[0] == "tag" and call[2].endswith(":v3") and call[1].endswith(":v3.4.2")])
         self.assertIn("No container was changed", outcome.issues[0].detail)
+        self.assertFalse(outcome.issues[0].passing)
+        self.assertEqual(outcome.pulled, [])
 
     def test_server_alone_is_left_alone(self):
         self.update(running={"immich_server"})
@@ -408,10 +425,50 @@ class PullRetryTests(unittest.TestCase):
         opened = self.pull((200, stream), (200, b'{"status":"Pulled"}'))
         self.assertEqual(opened.call_count, 2)
 
-    def test_a_pull_still_rate_limited_after_three_tries_fails(self):
+    def test_a_pull_still_rate_limited_after_four_tries_fails(self):
         with self.assertRaisesRegex(DockerError, "toomanyrequests"):
-            self.pull(self.LIMITED, self.LIMITED, self.LIMITED)
-        self.assertEqual(self.sleep.call_count, 2)
+            self.pull(self.LIMITED, self.LIMITED, self.LIMITED, self.LIMITED)
+        self.assertEqual(self.sleep.call_args_list, [mock.call(30), mock.call(60), mock.call(120)])
+
+    def test_a_registry_that_does_not_answer_is_tried_again(self):
+        timeout = (500, b'{"message":"Get \\"http://lscr.io/v2/\\": context deadline exceeded"}')
+        opened = self.pull(timeout, (200, b'{"status":"Pulled"}'))
+        self.assertEqual(opened.call_count, 2)
+        self.sleep.assert_called_once_with(30)
+
+    def test_the_run_stops_waiting_after_five_minutes_in_all(self):
+        self.docker.waited = 250
+        with self.assertRaisesRegex(DockerError, "toomanyrequests"):
+            self.pull(self.LIMITED, self.LIMITED, (200, b'{"status":"Pulled"}'))
+        self.sleep.assert_called_once_with(30)
+        self.assertAlmostEqual(self.docker.waited, 280, delta=1)
+
+    def test_slow_failed_tries_count_towards_the_five_minutes(self):
+        timeout = (500, b'{"message":"Get \\"http://lscr.io/v2/\\": context deadline exceeded"}')
+        with mock.patch("updater.runtime.time.monotonic", side_effect=[0, 200, 1000, 1080]):
+            with self.assertRaisesRegex(DockerError, "context deadline exceeded"):
+                self.pull(timeout, timeout, (200, b'{"status":"Pulled"}'))
+        self.sleep.assert_called_once_with(30)
+        self.assertEqual(self.docker.waited, 310)
+
+    def test_a_docker_socket_that_refuses_fails_at_once(self):
+        with mock.patch.object(self.docker, "_open", side_effect=[DockerError("[Errno 111] Connection refused"), (200, b"")]) as opened:
+            with self.assertRaisesRegex(DockerError, "Connection refused"):
+                self.docker.pull("ghcr.io/immich-app/immich-server:v3.4.2")
+        self.assertEqual(opened.call_count, 1)
+        self.sleep.assert_not_called()
+
+    def test_a_registry_that_refuses_is_tried_again(self):
+        refused = (500, b'{"message":"Get \\"https://ghcr.io/v2/\\": dial tcp 140.82.121.34:443: connect: connection refused"}')
+        opened = self.pull(refused, (200, b'{"status":"Pulled"}'))
+        self.assertEqual(opened.call_count, 2)
+
+    def test_a_missing_tool_image_is_tried_again(self):
+        self.docker._request = mock.Mock(side_effect=DockerError("No such image"))
+        with mock.patch.object(self.docker, "_open", side_effect=[self.LIMITED, (200, b'{"status":"Pulled"}')]) as opened:
+            self.docker.ensure_image("alpine/git:latest")
+        self.assertEqual(opened.call_count, 2)
+        self.sleep.assert_called_once_with(30)
 
     def test_any_other_pull_error_fails_at_once(self):
         with self.assertRaisesRegex(DockerError, "manifest unknown"):

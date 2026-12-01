@@ -181,6 +181,7 @@ class StateTests(unittest.TestCase):
             "HOLD": state / "prune.hold",
             "PRUNE_ERROR": state / "prune.error",
             "UNCHECKED": state / "unchecked.tsv",
+            "PULL_RETRY": state / "pull-retry.tsv",
             "VERDICTS": state / "verdicts.tsv",
             "ASKING": state / "asking.tsv",
             "JOURNAL": state / "workers-ai",

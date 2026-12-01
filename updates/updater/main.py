@@ -3,7 +3,7 @@
 The stacks directory is the parent of updates/. Nothing here is pinned to a
 machine path.
 
-  updates/update.sh                update at 09:00, push each update and each new release to install by hand
+  updates/update.sh                update at 10:57, push each update and each new release to install by hand
                                    to ntfy, mail an error, hold the rest
   updates/update.sh --digest       Sunday noon mail, then prune unused images; no updates
   updates/update.sh --dry-run      decide only
@@ -18,7 +18,7 @@ import os
 import signal
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -42,6 +42,10 @@ HOLD = STATE / "prune.hold"
 PRUNE_ERROR = STATE / "prune.error"
 UNCHECKED = STATE / "unchecked.tsv"
 UNCHECKED_DAYS = 3
+# Apps whose last pull failed on a busy or unreachable registry, with the day it first did. A line older than this is dropped
+# once the app is no longer tried, such as an app taken off the NAS.
+PULL_RETRY = STATE / "pull-retry.tsv"
+PULL_RETRY_DAYS = 14
 # What Workers AI said about each release, so it is asked once. Older lines are dropped.
 VERDICTS = STATE / "verdicts.tsv"
 VERDICT_DAYS = 365
@@ -115,6 +119,7 @@ def main(argv: list[str]) -> int:
             outcome.issues.append(Issue("updater", f"The run that started {stale} did not finish. Its lock was cleared."))
         if not dry:
             _keep_rollback_state(outcome)
+            outcome.issues = _passing_issues(outcome.issues, outcome.pulled, _clock()[1])
             outcome.issues.extend(_keep_verdicts(judge))
             outcome.issues.extend(_unchecked_issues(outcome.unchecked, _clock()[1]))
             outcome.issues.extend(_prune_error())
@@ -403,6 +408,39 @@ def _unchecked_issues(unchecked: list[tuple[str, str]], today: date) -> list[Iss
     ]
 
 
+def _passing_issues(issues: list[Issue], pulled: list[str], today: date) -> list[Issue]:
+    """A pull that failed on a busy or unreachable registry is mailed only when the app's pull failed that way on an earlier
+    morning too, with no pull of it working in between. Nothing was changed, and the next morning tries again.
+
+    An app that was not pulled this morning, like the media stack on the days it sleeps, keeps the day it first failed.
+    """
+    previous: dict[str, date] = {}
+    if PULL_RETRY.is_file():
+        for line in PULL_RETRY.read_text().splitlines():
+            parts = line.split("\t")
+            if len(parts) == 2:
+                try:
+                    previous[parts[0]] = date.fromisoformat(parts[1])
+                except ValueError:
+                    pass
+    failed = {issue.name for issue in issues if issue.passing}
+    since = {key: day for key, day in previous.items() if key not in pulled and (today - day).days < PULL_RETRY_DAYS}
+    since.update({key: previous.get(key, today) for key in failed})
+    if since:
+        _write(PULL_RETRY, "".join(f"{key}\t{day.isoformat()}\n" for key, day in sorted(since.items())))
+    else:
+        PULL_RETRY.unlink(missing_ok=True)
+    kept = []
+    for issue in issues:
+        if not issue.passing:
+            kept.append(issue)
+        elif since[issue.name] == today:
+            log(f"{issue.name}: {issue.detail} Not mailed: the next run that pulls it tries again, and only a second failure in a row is mailed.")
+        else:
+            kept.append(replace(issue, detail=f"{issue.detail} Its pull has failed like this since {since[issue.name].isoformat()}."))
+    return kept
+
+
 def _keep_rollback_state(outcome: Outcome) -> None:
     if outcome.rejected:
         lines = REJECTED.read_text().splitlines() if REJECTED.is_file() else []
@@ -466,6 +504,9 @@ def _fresh(issues: list[Issue]) -> list[Issue]:
 
 
 def _failure_line(issue: Issue) -> str:
+    # A busy registry words its error differently each time (retry-after: 605.046µs), so the same failure would be mailed daily.
+    if issue.passing:
+        return f"{issue.name}\tpull failed on a busy or unreachable registry"
     return f"{issue.name}\t{' '.join(issue.detail.split())}"
 
 

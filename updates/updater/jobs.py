@@ -16,7 +16,7 @@ from . import notes
 from .config import App, Config
 from .mail import Bump, Issue, Notice
 from .releases import Firmware, Release, choose, github_releases, hub_tags, latest_stable, newer, normalize_image, parse_version, plex_public, qts_public, wait_note
-from .runtime import Container, Docker, DockerError, Stack, log, split_ref
+from .runtime import Container, Docker, DockerError, Stack, log, passing, split_ref
 from .verdict import HELD_AI, HELD_BREAKING, Verdict
 
 KINDS = {
@@ -42,6 +42,8 @@ class Outcome:
     hold: list[str] = field(default_factory=list)
     # (app, error) for release checks that could not be read this morning.
     unchecked: list[tuple[str, str]] = field(default_factory=list)
+    # Apps whose images were pulled this morning, so an earlier passing pull failure is forgotten.
+    pulled: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -164,8 +166,9 @@ def update_floating(docker: Docker, config: Config, running: set[str], dry: bool
         new_ids = [docker.image_id(ref) for ref in refs]
     except DockerError as exc:
         unchanged = "container was" if one else "containers were"
-        outcome.issues.append(Issue(app.key, f"Pull of {pulled} failed. The running {unchanged} not changed. {exc}"))
+        outcome.issues.append(Issue(app.key, f"Pull of {pulled} failed. The running {unchanged} not changed. {exc}", passing(str(exc))))
         return
+    outcome.pulled.append(app.key)
     if new_ids == [info.image_id for info in infos]:
         log(f"{app.key} already current")
         return
@@ -295,8 +298,9 @@ def update_semver(docker: Docker, config: Config, running: set[str], dry: bool, 
                 docker.tag(old, target)
             except DockerError:
                 pass
-        outcome.issues.append(Issue(app.key, f"Pull of {version} failed. No container was changed. {exc}"))
+        outcome.issues.append(Issue(app.key, f"Pull of {version} failed. No container was changed. {exc}", passing(str(exc))))
         return
+    outcome.pulled.append(app.key)
     bump = Bump(app.key, running_version, version.lstrip("v"), release_url(app, version))
     if app.rollback:
         if _semver_rollback(docker, outcome, app, stack, [info.service for info in infos], targets, pulled, saved, version):
@@ -671,14 +675,15 @@ def _move(morning: Morning, judge: auto.Judge, app: App, infos: list[Container],
     changed = {info.service: images[info.name] for info in infos if images[info.name] != refs[info.name]}
     edits: list[composefile.Edit] = []
 
-    def back(note: str) -> None:
+    def back(note: str, passed: bool = False) -> None:
         try:
             composefile.revert(edits)
             for info in infos:
                 docker.tag(info.image_id, refs[info.name])
         except (DockerError, OSError) as exc:
             note = f"{note} Putting the compose file and tags back failed too: {exc}"
-        outcome.issues.append(Issue(app.key, f"{version} did not go in by itself: {note} Nothing was changed; it is tried again the next morning."))
+            passed = False
+        outcome.issues.append(Issue(app.key, f"{version} did not go in by itself: {note} Nothing was changed; it is tried again the next morning.", passed))
 
     log(f"{app.key} {before} -> {version}, by itself")
     if changed:
@@ -694,8 +699,9 @@ def _move(morning: Morning, judge: auto.Judge, app: App, infos: list[Container],
     try:
         new_ids = fetch()
     except DockerError as exc:
-        back(_sentence(f"the pull failed: {exc}"))
+        back(_sentence(f"the pull failed: {exc}"), passing(str(exc)))
         return False
+    outcome.pulled.append(app.key)
     saved = None
 
     def recreate() -> None:
@@ -731,7 +737,7 @@ def _move(morning: Morning, judge: auto.Judge, app: App, infos: list[Container],
                 # A rollback clears the saved paths with it, and must not wait on Docker Hub halfway.
                 docker.ensure_image(auto.TOOLS)
             except DockerError as exc:
-                back(_sentence(f"the image a rollback needs could not be pulled: {exc}"))
+                back(_sentence(f"the image a rollback needs could not be pulled: {exc}"), passing(str(exc)))
                 return False
             try:
                 docker.compose(stack, "stop", infos[0].service)

@@ -6,8 +6,8 @@ Part of [Container updates](../README.md).
 stateDiagram-v2
   direction LR
   [*] --> Pull
-  Pull --> Pull: too many requests, 3 tries 30 s apart
-  Pull --> PullFailed: any other error
+  Pull --> Pull: busy or unreachable registry, 4 tries 30, 60 and 120 s apart
+  Pull --> PullFailed: still failing, or any other error
   Pull --> Recreate
   Recreate --> Health
   Recreate --> Rollback: recreate fails
@@ -26,7 +26,9 @@ stateDiagram-v2
   KeptAsIs: Immich, mailed and left as it is
 ```
 
-Every failure is written to `state/cron.log` with its error, as well as mailed. A pull the registry answers with "too many requests" is tried three times, 30 seconds apart, before it counts as failed. Any other pull error fails at once. A failed pull changes no container, and nothing remembers it: the next morning tries the same release again.
+Every failure is written to `state/cron.log` with its error, as well as mailed. A pull that fails because the registry is busy or out of reach ("too many requests", a timeout, a reset connection, a DNS failure, a 500, 502, 503 or 504) is tried four times, after pauses of 30, 60 and 120 seconds, before it counts as failed. A whole run spends at most 5 minutes on such pulls, failed tries and pauses alike, so it still reaches the media stack before Home Assistant stops it; past that, such a pull fails after one try. A refused connection to the Docker socket itself is not a busy registry, and fails at once. Any other pull error fails at once. A failed pull changes no container: the next morning tries the same release again.
+
+A pull that failed on a busy or unreachable registry is not mailed the first time, only logged, because the next run that pulls it usually gets it. `state/pull-retry.tsv` keeps the day it first failed, and it is mailed when the app's pull fails that way again, once, however the error is worded. A pull of the app that works clears the line. An app not tried in between, like the media stack on the days it sleeps, keeps it; a line older than 14 days of an app no longer tried is dropped.
 
 Healthy means its healthcheck passes within 6 minutes. A container without one must stay up for three checks 15 seconds apart. A container that restarts while it is checked is not healthy.
 

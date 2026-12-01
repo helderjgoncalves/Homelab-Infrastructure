@@ -57,7 +57,7 @@ The stacks directory is the parent of this folder. Nothing in the Python is pinn
 | --- | --- |
 | `update.sh` | Starts the run. Under cron (root) it runs `python:3.14-alpine` as the owner of this script, with the Docker socket and the stacks directory mounted. Then sends the heartbeat. |
 | `config.toml` | The apps, their policy, releases and version sources, and the compose container. |
-| `icons/` | One `<key>.png` per app, for the mail and the push. The push links them on GitHub, so they stay at this path. |
+| `icons/` | One `<key>.png` per app, for the mail and the push. Both link them on GitHub, so they stay at this path, and a new icon shows once it is pushed. |
 | `state/` | What the runs remember, the log and the rollback copies. Gitignored. |
 | `docs/` | The details behind this page, and the sample mail in `docs/images/`. |
 | `updater/config.py` | Reads `config.toml`, and refuses anything it does not understand. |

@@ -135,6 +135,15 @@ auto = "on"
 # The hub's database; the agent keeps nothing that a new major migrates.
 rollback_files = ["/beszel_data"]
 
+# Read-only Docker API for Uptime Kuma and the Beszel agent. Its version is HAProxy's, and a new HAProxy major may change
+# what it lets through, so that is installed by hand. Its compose healthcheck asks /_ping, so one that stops answering is rolled back.
+[apps.socket-proxy]
+title = "Socket proxy"
+policy = "floating"
+containers = ["socket-proxy"]
+releases = "hub:linuxserver/socket-proxy"
+hold_major = true
+
 [apps.adguard]
 title = "AdGuard Home"
 policy = "semver"

@@ -31,18 +31,18 @@ class SameAsBeforeConfigTests(unittest.TestCase):
     GITHUB = {"opencloud-opencloud-1": "opencloud-eu/opencloud"}
     HUB: dict[str, str] = {}
     IMMEDIATE = {
-        "traefik", "cloudflare-tunnel", "beszel", "beszel-agent", "uptime-kuma", "dockge",
+        "traefik", "cloudflare-tunnel", "beszel", "beszel-agent", "socket-proxy", "uptime-kuma", "dockge",
         "homeassistant", "zigbee2mqtt", "mosquitto", "homer",
         "radarr", "sonarr", "prowlarr", "qbittorrent", "maintainerr", "seerr",
     }
-    HOLD_MAJOR = {"radarr", "sonarr", "prowlarr", "qbittorrent"}
+    HOLD_MAJOR = {"socket-proxy", "radarr", "sonarr", "prowlarr", "qbittorrent"}
     IMMICH = ("immich_server", "immich_machine_learning")
     APP_VERSION = {"uptime-kuma": "/app/package.json", "dockge": "/app/package.json", "maintainerr": "/opt/app/apps/server/package.json"}
     VERSION_COMMAND = {"cloudflare-tunnel": ("cloudflared", "--version")}
     TITLES = {
         "adguard": "AdGuard Home", "homeassistant": "Home Assistant", "zigbee2mqtt": "Zigbee2MQTT",
         "mosquitto": "Mosquitto", "opencloud-opencloud-1": "OpenCloud", "traefik": "Traefik",
-        "cloudflare-tunnel": "Cloudflared", "beszel": "Beszel", "uptime-kuma": "Uptime Kuma",
+        "cloudflare-tunnel": "Cloudflared", "beszel": "Beszel", "socket-proxy": "Socket proxy", "uptime-kuma": "Uptime Kuma",
         "dockge": "Dockge", "immich": "Immich", "plex": "Plex", "qts": "QTS", "homer": "Homer",
         "radarr": "Radarr", "sonarr": "Sonarr", "prowlarr": "Prowlarr", "qbittorrent": "qBittorrent",
         "maintainerr": "Maintainerr", "seerr": "Seerr",
@@ -117,7 +117,7 @@ class SameAsBeforeConfigTests(unittest.TestCase):
                 mock.patch.object(jobs, "collect_outside", lambda *args: order.append("outside")):
             run(FakeDocker({}), CONFIG, False)
         self.assertEqual(order, [
-            "immich", "cloudflare-tunnel", "traefik", "uptime-kuma", "beszel", "adguard",
+            "immich", "cloudflare-tunnel", "traefik", "uptime-kuma", "beszel", "socket-proxy", "adguard",
             "homeassistant", "zigbee2mqtt", "mosquitto", "homer",
             "radarr", "sonarr", "prowlarr", "qbittorrent", "maintainerr", "seerr", "pinned", "outside", "dockge",
         ])
