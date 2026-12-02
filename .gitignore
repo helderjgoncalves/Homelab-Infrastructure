@@ -290,6 +290,7 @@ homeassistant/config/*
 !homeassistant/config/automations.yaml
 !homeassistant/config/scripts.yaml
 !homeassistant/config/scenes.yaml
+!homeassistant/config/moonlight.py
 !homeassistant/config/www/
 homeassistant/config/www/*
 !homeassistant/config/www/energia-*.js
