@@ -290,6 +290,9 @@ homeassistant/config/*
 !homeassistant/config/automations.yaml
 !homeassistant/config/scripts.yaml
 !homeassistant/config/scenes.yaml
+!homeassistant/config/www/
+homeassistant/config/www/*
+!homeassistant/config/www/energia-*.js
 
 # Uptime Kuma runtime
 **/uptime-kuma/db-config.json
