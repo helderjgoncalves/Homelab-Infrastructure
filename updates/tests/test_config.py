@@ -45,7 +45,7 @@ class SameAsBeforeConfigTests(unittest.TestCase):
         "cloudflare-tunnel": "Cloudflared", "beszel": "Beszel", "socket-proxy": "Socket proxy", "uptime-kuma": "Uptime Kuma",
         "dockge": "Dockge", "immich": "Immich", "plex": "Plex", "qts": "QTS", "homer": "Homer",
         "radarr": "Radarr", "sonarr": "Sonarr", "prowlarr": "Prowlarr", "qbittorrent": "qBittorrent",
-        "maintainerr": "Maintainerr", "seerr": "Seerr",
+        "maintainerr": "Maintainerr", "seerr": "Seerr", "tailscale": "Tailscale",
     }
     RELEASES = {
         "traefik": ("https://github.com/traefik/traefik/releases", True),
@@ -87,13 +87,17 @@ class SameAsBeforeConfigTests(unittest.TestCase):
         self.assertEqual(APPS["adguard"].releases, "github:AdguardTeam/AdGuardHome")
 
     def test_the_same_pinned_apps_are_checked(self):
-        reported = {app.main: app.releases for app in self.by_policy("report").values() if app.releases not in ("plex", "qts")}
+        reported = {app.main: app.releases for app in self.by_policy("report").values() if app.releases != "qts"}
         expected = {name: f"github:{repo}" for name, repo in self.GITHUB.items()}
         expected.update({name: f"hub:{repo}" for name, repo in self.HUB.items()})
         self.assertEqual(reported, expected)
-        self.assertEqual(APPS["plex"].releases, "plex")
         self.assertEqual(APPS["qts"].releases, "qts")
-        self.assertEqual({key for key, app in APPS.items() if app.policy == "report"}, set(expected) | {"plex", "qts"})
+        self.assertEqual({key for key, app in APPS.items() if app.policy == "report"}, set(expected) | {"qts"})
+
+    def test_plex_and_tailscale_are_the_package_apps(self):
+        self.assertEqual(list(self.by_policy("package")), ["plex", "tailscale"])
+        self.assertEqual((APPS["tailscale"].releases, APPS["tailscale"].containers), ("tailscale", ()))
+        self.assertEqual((APPS["plex"].releases, APPS["plex"].containers), ("plex", ()))
 
     def test_titles_and_version_sources_are_unchanged(self):
         self.assertEqual(CONFIG.titles, self.TITLES)
@@ -113,13 +117,14 @@ class SameAsBeforeConfigTests(unittest.TestCase):
         order = []
         with mock.patch.object(jobs, "update_floating", lambda *args, **_kwargs: order.append(args[-1].key)), \
                 mock.patch.object(jobs, "update_semver", lambda *args, **_kwargs: order.append(args[-1].key)), \
+                mock.patch.object(jobs, "_package", lambda app, *_args: order.append(app.key)), \
                 mock.patch.object(jobs, "collect_pinned", lambda *args: order.append("pinned")), \
                 mock.patch.object(jobs, "collect_outside", lambda *args: order.append("outside")):
             run(FakeDocker({}), CONFIG, False)
         self.assertEqual(order, [
             "immich", "cloudflare-tunnel", "traefik", "uptime-kuma", "beszel", "socket-proxy", "adguard",
             "homeassistant", "zigbee2mqtt", "mosquitto", "homer",
-            "radarr", "sonarr", "prowlarr", "qbittorrent", "maintainerr", "seerr", "pinned", "outside", "dockge",
+            "radarr", "sonarr", "prowlarr", "qbittorrent", "maintainerr", "seerr", "plex", "tailscale", "pinned", "outside", "dockge",
         ])
 
 
@@ -184,10 +189,17 @@ containers = ["dockge"]
             (self.BASE + app + 'policy = "report"\ncontainers = ["x"]\nreleases = "hub:nginx"\n', "hub:library/<name>"),
             (self.BASE + app + 'policy = "floating"\ncontainers = ["x"]\nimage = "traefik"\n', "with no digest"),
             (self.BASE + app + 'policy = "floating"\ncontainers = ["x"]\nimage = "traefik:v3@sha256:00"\n', "with no digest"),
-            (self.BASE + app + 'policy = "report"\nreleases = "plex"\n' + '\n[apps.y]\ntitle = "Y"\npolicy = "report"\nreleases = "plex"\n', "apps.x and apps.y both follow plex"),
+            (self.BASE + app + 'policy = "package"\nreleases = "plex"\n' + '\n[apps.y]\ntitle = "Y"\npolicy = "package"\nreleases = "plex"\n', "apps.x and apps.y both follow plex"),
             (self.BASE + app + 'policy = "report"\ncontainers = ["x"]\nreleases = "qts"\n', "qts is the NAS firmware"),
             (self.BASE + app + 'policy = "floating"\nreleases = "qts"\n', "qts is the NAS firmware"),
             (self.BASE + app + 'policy = "report"\nreleases = "qts"\n' + '\n[apps.y]\ntitle = "Y"\npolicy = "report"\nreleases = "qts"\n', "apps.x and apps.y both follow qts"),
+            (self.BASE + app + 'policy = "report"\nreleases = "tailscale"\n', "tailscale is the QNAP package, a package app with no containers"),
+            (self.BASE + app + 'policy = "package"\ncontainers = ["x"]\nreleases = "tailscale"\n', "a package app with no containers"),
+            (self.BASE + app + 'policy = "report"\nreleases = "plex"\n', "plex is the QNAP package, a package app with no containers"),
+            (self.BASE + app + 'policy = "package"\ncontainers = ["x"]\nreleases = "github:a/b"\n', "a package app follows plex or tailscale"),
+            (self.BASE + app + 'policy = "package"\n', "a package app needs releases"),
+            (self.BASE + app + 'policy = "package"\nreleases = "tailscale"\nwait_days = 3\n', "wait_days is for semver apps"),
+            (self.BASE + app + 'policy = "package"\nreleases = "tailscale"\n' + '\n[apps.y]\ntitle = "Y"\npolicy = "package"\nreleases = "tailscale"\n', "apps.x and apps.y both follow tailscale"),
             (self.BASE + app + 'policy = "floating"\ncontainers = ["x"]\npin_minor = true\n', "pin_minor is for semver apps"),
             (self.BASE + app + 'policy = "semver"\ncontainers = ["x"]\nreleases = "github:a/b"\npin_minor = 1\n', "pin_minor must be true or false"),
             (self.BASE + app + 'policy = "floating"\ncontainers = ["x"]\nrollback = true\n', "a floating app always rolls back"),
@@ -305,11 +317,25 @@ class AutoConfigTests(unittest.TestCase):
             ("mosquitto", "2.1-alpine", [("patch", "by itself"), ("minor", hand), ("major", hand)]),
             ("adguard", "v0.107.70", [("patch", "by itself"), ("minor", shadow), ("major", hand)]),
             ("immich", "v3.1.0", [("patch", "by itself"), ("minor", "by itself after 7 days"), ("major", hand)]),
-            ("plex", "", [("newer release", hand)]),
+            ("plex", "", [("patch", "by itself, the first morning nobody is using it"), ("minor", "by itself, the first morning nobody is using it"), ("major", hand)]),
+            ("tailscale", "", [("patch", "by itself, the first morning nobody is using it"), ("minor", "by itself, the first morning nobody is using it"), ("major", hand)]),
         ]
         for key, tag, expected in cases:
             with self.subTest(key=key):
                 self.assertEqual(jobs.explain(APPS[key], tag), expected)
+
+    def test_check_lists_a_package_app_that_has_no_container(self):
+        loaded = self.load(self.BASE + '\n[apps.tailscale]\ntitle = "Tailscale"\npolicy = "package"\nreleases = "tailscale"\n')
+        boxes = {"traefik": Box("traefik:v3", "sha256:t", "traefik", "traefik"), "dockge": Box("louislam/dockge:1", "sha256:d", "dockge", "dockge")}
+        lines = []
+        with mock.patch.object(update, "log", lines.append):
+            self.assertTrue(update.summary(FakeDocker(boxes), loaded))
+        start = lines.index("  Tailscale")
+        self.assertEqual(lines[start + 1:start + 4], [
+            f"    {'patch':<14}by itself, the first morning nobody is using it",
+            f"    {'minor':<14}by itself, the first morning nobody is using it",
+            f"    {'major':<14}emailed, installed by hand",
+        ])
 
     def test_explain_with_auto_on_and_a_wait(self):
         app = replace(APPS["homeassistant"], auto="on", wait_days=3)

@@ -12,13 +12,15 @@ from .releases import normalize_image
 from .runtime import HERE
 
 PATH = HERE / "config.toml"
-POLICIES = ("floating", "semver", "report")
+POLICIES = ("floating", "semver", "report", "package")
 # Keys the updater itself uses in the mail and in state/.
 RESERVED = {"docker", "images", "updater"}
 KEY = re.compile(r"[A-Za-z0-9_-]+")
-RELEASES = re.compile(r"github:[\w.-]+/[\w.-]+|hub:[\w.-]+/[\w.-]+|plex|qts")
+RELEASES = re.compile(r"github:[\w.-]+/[\w.-]+|hub:[\w.-]+/[\w.-]+|plex|qts|tailscale")
 # Releases of the NAS itself, read on the host by update.sh: no containers.
-HOST = {"plex": "plex is the QNAP package", "qts": "qts is the NAS firmware"}
+HOST = {"plex": "plex is the QNAP package", "qts": "qts is the NAS firmware", "tailscale": "tailscale is the QNAP package"}
+# The host releases the updater installs; the others are only reported.
+PACKAGES = {"plex", "tailscale"}
 AUTO = ("off", "shadow", "on")
 # Only for apps with auto: what Workers AI is shown besides the release notes.
 AUTO_FIELDS = (
@@ -138,12 +140,15 @@ def _app(file: str, key: str, table) -> App:
     members = _names(where, table, "members")
     releases = _text(where, table, "releases")
     if releases and not RELEASES.fullmatch(releases):
-        raise ConfigError(f"{where}.releases must be github:<owner>/<repo>, hub:<namespace>/<repo> (hub:library/<name> for official images), plex or qts")
-    if policy in ("semver", "report") and not releases:
+        raise ConfigError(f"{where}.releases must be github:<owner>/<repo>, hub:<namespace>/<repo> (hub:library/<name> for official images), plex, qts or tailscale")
+    if policy in ("semver", "report", "package") and not releases:
         raise ConfigError(f"{where}: a {policy} app needs releases")
     if releases in HOST:
-        if policy != "report" or containers:
-            raise ConfigError(f"{where}: {HOST[releases]}, a report app with no containers")
+        wanted = "package" if releases in PACKAGES else "report"
+        if policy != wanted or containers:
+            raise ConfigError(f"{where}: {HOST[releases]}, a {wanted} app with no containers")
+    elif policy == "package":
+        raise ConfigError(f"{where}: a package app follows {' or '.join(sorted(PACKAGES))}")
     elif not containers:
         raise ConfigError(f"{where}.containers is empty")
     if policy == "semver" and releases.startswith("hub:"):

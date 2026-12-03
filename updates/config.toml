@@ -16,13 +16,19 @@
 #                              never another major (mailed instead); not rolled back
 #                              unless rollback is set
 #                    report    never changed; a newer release goes in the Sunday mail
+#                    package   a QNAP package (releases = "plex" or "tailscale"): each
+#                              stable release is installed by itself, stopped and started
+#                              again if it runs, the first morning nobody is using it (no
+#                              other Tailscale device connected, nobody watching Plex); a
+#                              new major goes in the Sunday mail
 #   containers       updated together, and only if all are running; a report
 #                    app needs only the first. The first one's version is the
 #                    one in the mail.
 #   members          other containers of the app, only named in the log
 #   releases         github:<owner>/<repo>, hub:<namespace>/<repo> (library/ for
-#                    official images), plex (the QNAP package, once), or qts
-#                    (the NAS firmware from QTS Live Update, once)
+#                    official images), plex (the QNAP package from Plex's public
+#                    feed, once), qts (the NAS firmware from QTS Live Update, once),
+#                    or tailscale (the QNAP package from pkgs.tailscale.com/stable, once)
 #   tag_prefix       before a version, makes its release tag and image tag ("v")
 #   pin_minor        semver: only patches of the running minor; a newer minor goes in
 #                    the Sunday mail and is installed by hand
@@ -296,15 +302,22 @@ tag_prefix = "v"
 auto = "on"
 rollback_files = ["/app/config/db", "/app/config/settings.json"]
 
+# Only while it runs. While someone watches, or a download or conversion runs, a release waits for the next morning.
 [apps.plex]
 title = "Plex"
-policy = "report"
+policy = "package"
 releases = "plex"
 
 [apps.qts]
 title = "QTS"
 policy = "report"
 releases = "qts"
+
+# Usually disabled. While it runs, a release waits for a morning with no other device connected.
+[apps.tailscale]
+title = "Tailscale"
+policy = "package"
+releases = "tailscale"
 
 [apps.dockge]
 title = "Dockge"

@@ -2,17 +2,29 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 SEMVER = re.compile(r"\d+(?:\.\d+){1,5}")
 # A beta's tag, such as 2.0.0-beta.1 or 2026.11.0b0: the version it leads to, and a suffix.
 PRERELEASE = re.compile(r"v?(\d+(?:\.\d+){1,5})[-.+]?[A-Za-z][\w.+-]*")
 USER_AGENT = "homelab-updates"
+# Tailscale's own package server, stable track only. Unstable builds are on /unstable/ and carry an odd minor.
+TAILSCALE_STABLE = "https://pkgs.tailscale.com/stable/"
+# `uname -m` of the NAS -> the QPKGs key of its package. Any other CPU gets nothing rather than a guess.
+TAILSCALE_ARCH = {"x86_64": "x86_64", "aarch64": "arm_64"}
+# Plex's public feed names only public releases; beta (Plex Pass) builds need an account token.
+PLEX_FEED = "https://plex.tv/api/downloads/5.json"
+PLEX_FILES = "https://downloads.plex.tv/plex-media-server-new/"
+# `uname -m` of the NAS -> the arch in the name of its QNAP package.
+PLEX_ARCH = {"x86_64": "x86_64", "aarch64": "aarch64"}
 
 
 @dataclass(frozen=True)
@@ -166,18 +178,28 @@ def hub_tags(repository: str, suffix: str = "") -> list[Release]:
     return releases
 
 
-def plex_public() -> Release | None:
-    payload = _get_json("https://plex.tv/api/downloads/5.json")
-    qnap = payload.get("nas", {}).get("QNAP", {})
-    tag = str(qnap.get("version", ""))
+def plex_stable(machine: str) -> Package | None:
+    """The QNAP package Plex's public feed offers a NAS whose `uname -m` is `machine`."""
+    arch = PLEX_ARCH.get(machine)
+    if arch is None:
+        raise ValueError(f"Plex has no QNAP package this updater knows for a {machine or 'unknown'} CPU")
+    return plex_package(_get_json(PLEX_FEED), arch)
+
+
+def plex_package(payload: dict, arch: str) -> Package | None:
+    """None unless the feed names a full version (1.43.6.11212-fa660d0cd) and a QNAP file of exactly that version and CPU,
+    with its SHA-1."""
+    qnap = (payload.get("nas") or {}).get("QNAP") or {}
+    tag = str(qnap.get("version") or "")
     version = parse_version(tag.split("-", 1)[0])
-    if version is None:
+    if version is None or len(version) < 4:
         return None
-    published = None
-    raw = qnap.get("release_date")
-    if isinstance(raw, (int, float)):
-        published = datetime.fromtimestamp(raw, timezone.utc)
-    return Release(version, tag, published)
+    url = f"{PLEX_FILES}{tag}/qnap/PlexMediaServer-{tag}-{arch}.qpkg"
+    for item in qnap.get("releases") or []:
+        sha1 = str(item.get("checksum") or "").lower()
+        if item.get("build") == f"linux-{arch}" and item.get("url") == url and re.fullmatch(r"[0-9a-f]{40}", sha1):
+            return Package(version, tag, arch, url, sha1)
+    return None
 
 
 @dataclass(frozen=True)
@@ -224,6 +246,71 @@ def qts_firmware(document: bytes, model: str) -> Firmware | None:
             (firmware.findtext("updateInfoURL") or "").strip(),
         )
     return None
+
+
+@dataclass(frozen=True)
+class Package:
+    """A QNAP package on a stable track, for one CPU. Plex's feed gives its SHA-1; Tailscale publishes a SHA-256 next to it."""
+
+    version: tuple[int, ...]
+    tag: str
+    arch: str
+    url: str
+    sha1: str = ""
+
+    @property
+    def file(self) -> str:
+        return self.url.rsplit("/", 1)[-1]
+
+
+def tailscale_stable(machine: str) -> Package | None:
+    """The package the stable track offers a NAS whose `uname -m` is `machine`."""
+    arch = TAILSCALE_ARCH.get(machine)
+    if arch is None:
+        raise ValueError(f"Tailscale has no QNAP package this updater knows for a {machine or 'unknown'} CPU")
+    return tailscale_package(_get_json(f"{TAILSCALE_STABLE}?mode=json"), arch)
+
+
+def tailscale_package(payload: dict, arch: str) -> Package | None:
+    """None unless the feed names a stable version and a file for exactly that version and CPU."""
+    tag = str(payload.get("QPKGsVersion") or "")
+    version = parse_version(tag)
+    file = str((payload.get("QPKGs") or {}).get(arch) or "")
+    if version is None or len(version) < 3 or version[1] % 2 or file != f"Tailscale_{tag}_{arch}.qpkg":
+        return None
+    return Package(version, tag, arch, TAILSCALE_STABLE + file)
+
+
+def download(package: Package, target: Path) -> None:
+    """Fetch the package to `target`, checked against its SHA-1 or the SHA-256 published next to it. Nothing is left on a mismatch."""
+    if package.sha1:
+        expected, digest, kind = package.sha1, hashlib.sha1(), "SHA-1"
+    else:
+        request = urllib.request.Request(f"{package.url}.sha256", headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            words = response.read().decode(errors="replace").split()
+        expected, digest, kind = words[0].lower() if words else "", hashlib.sha256(), "SHA-256"
+        if not re.fullmatch(r"[0-9a-f]{64}", expected):
+            raise ValueError(f"{package.file}.sha256 is not a SHA-256")
+    partial = target.with_name(target.name + ".part")
+    try:
+        request = urllib.request.Request(package.url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(request, timeout=30) as response, partial.open("wb") as handle:
+            while chunk := response.read(1 << 20):
+                digest.update(chunk)
+                handle.write(chunk)
+        if digest.hexdigest() != expected:
+            raise ValueError(f"{package.file} does not match its {kind}")
+        os.replace(partial, target)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def names_build(header: bytes, name: str, version: str, machine: str) -> bool:
+    """Whether the package's own install script, at the start of the file, is `name` `version` for this CPU. QNAP's script
+    names them in its error messages and its CPU check."""
+    text = header.decode(errors="replace")
+    return f'"{name}" "{version}"' in text and f'"$cpu_arch" "{machine}"' in text
 
 
 def normalize_image(ref: str) -> str:

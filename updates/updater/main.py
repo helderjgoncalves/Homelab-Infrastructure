@@ -164,7 +164,7 @@ def summary(docker: Docker, config: Config) -> bool:
     log("what each new release does:")
     for app in config.apps.values():
         about, tag = [], ""
-        if app.policy != "report" or app.containers:
+        if app.containers:
             try:
                 info = docker.inspect(app.main)
             except DockerError:
@@ -536,7 +536,7 @@ def _remember_notices(notices) -> None:
     """
     rows = {key: "\t".join(parts) for key, parts in _notified().items()}
     for notice in notices:
-        if notice.verdict in ("wait", "pending", "auto"):
+        if notice.verdict in ("wait", "pending", "auto", "busy"):
             continue
         rows[notice.key] = _line(notice)
     _write(NOTIFIED, "".join(f"{line}\n" for line in rows.values()))

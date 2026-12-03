@@ -312,6 +312,23 @@ class Docker:
             spec["WorkingDir"] = workdir
         if env:
             spec["Env"] = env
+        return self._run_created(spec)
+
+    def run_on_host(self, image: str, script: str, *args: str) -> tuple[int, str]:
+        """`script` run by sh as root in the NAS's own mount, UTS, IPC and network namespaces, from a privileged one-shot container.
+
+        Its processes stay in the container's cgroup and are killed when it is removed, so nothing it starts outlives it.
+        """
+        self.ensure_image(image)
+        return self._run_created({
+            "Image": image,
+            "User": "0:0",
+            "Entrypoint": ["nsenter", "-t", "1", "-m", "-u", "-i", "-n", "--", "/bin/sh", "-c", script, "sh", *args],
+            "Cmd": [],
+            "HostConfig": {"Privileged": True, "PidMode": "host", "NetworkMode": "none"},
+        })
+
+    def _run_created(self, spec: dict) -> tuple[int, str]:
         created = self._request("POST", "/containers/create", spec)
         container_id = created["Id"]
         try:

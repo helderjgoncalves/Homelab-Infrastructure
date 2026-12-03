@@ -64,7 +64,7 @@ class Notice:
     by_hand: bool = True
     # What Workers AI said (auto in config.toml): "manual", "shadow" (it would have gone in by itself), "auto" (it goes in the
     # next morning), "wait" (it is asked once its line is wait_days old), "pending" (no answer yet, asked again the next
-    # morning), or "" when it is not asked.
+    # morning), or "" when it is not asked. "busy" is not Workers AI's: a package that waits while it is in use (a Tailscale peer connected, someone watching Plex).
     verdict: str = ""
     reasons: tuple[str, ...] = ()
     actions: tuple[str, ...] = ()
@@ -110,6 +110,8 @@ class Notice:
             return "Checked once its line is old enough (wait_days)."
         if self.verdict == "pending":
             return "Workers AI has not answered yet; it is asked again the next morning."
+        if self.verdict == "busy":
+            return "Goes in by itself the first morning nobody is using it."
         if self.verdict == "manual":
             return " ".join(part for part in ("By hand.", FOUND.get(self.held, ""), reasons) if part) + todo(self.actions)
         return ""

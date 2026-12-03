@@ -22,7 +22,7 @@ if [ -z "$docker_bin" ]; then
   exit 1
 fi
 
-# Plex is a NAS package. Its version is read here and handed to Python.
+# Plex is a NAS package that the updater installs. Its version is read here and handed to Python. Not running: empty, and it is skipped.
 plex_version=$(curl -fsS -m 5 http://127.0.0.1:32400/identity 2>/dev/null | sed -n 's/.*MediaContainer.*version="\([^"]*\)".*/\1/p')
 export PLEX_VERSION="$plex_version"
 # QTS is the NAS firmware. Its build, model, and the Live Update feed QTS itself
@@ -36,6 +36,10 @@ QTS_BUILD=$(qts "Build Number")
 QTS_MODEL=$(qts Model)
 QTS_FEED=$(qts "QTS Live Update XML")
 export QTS_VERSION QTS_NUMBER QTS_BUILD QTS_MODEL QTS_FEED
+# Tailscale is a NAS package that the updater installs. Not installed: both empty, and it is skipped.
+TAILSCALE_VERSION=$("$getcfg_bin" Tailscale Version -f /etc/config/qpkg.conf 2>/dev/null)
+TAILSCALE_ENABLED=$("$getcfg_bin" Tailscale Enable -u -f /etc/config/qpkg.conf 2>/dev/null)
+export TAILSCALE_VERSION TAILSCALE_ENABLED
 # Sunday mail and the seven-day retry use the NAS clock, not the container clock.
 UPDATE_WDAY=$(date +%u)
 UPDATE_TODAY=$(date +%F)
@@ -94,6 +98,8 @@ else
     -e QTS_BUILD \
     -e QTS_MODEL \
     -e QTS_FEED \
+    -e TAILSCALE_VERSION \
+    -e TAILSCALE_ENABLED \
     -e UPDATE_WDAY \
     -e UPDATE_TODAY \
     -v /var/run/docker.sock:/var/run/docker.sock \

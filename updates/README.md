@@ -14,7 +14,7 @@ flowchart LR
   sh --> kuma["Uptime Kuma<br/>heartbeat"]
   cfg["config.toml"] --> py
   py <--> state[("state/")]
-  src["GitHub, Docker Hub,<br/>Plex feed, QTS Live Update"] -- releases --> py
+  src["GitHub, Docker Hub,<br/>Plex feed, QTS Live Update,<br/>Tailscale stable"] -- releases --> py
   py -- "release notes" --> ai["Workers AI<br/>apps with auto"]
   py -- "pull, recreate,<br/>health check" --> docker["Docker socket,<br/>Compose in Dockge"]
   py --> ntfy["ntfy push"]
@@ -29,7 +29,8 @@ Each morning the run reads `config.toml`, checks what is running against the rel
 | --- | --- | --- |
 | `floating` | Pulls the tag the containers run and recreates them if the image changed. A release past the tag is mailed, or judged by Workers AI where the app has `auto`. | Home Assistant, Homer, Zigbee2MQTT, Mosquitto, Traefik, Uptime Kuma, Beszel, Dockge, Maintainerr, Seerr, Radarr, Sonarr, Prowlarr, qBittorrent, Cloudflared |
 | `semver` | Follows the GitHub releases: a patch that morning, a minor too (after `wait_days` where set, never with `pin_minor`), a major only mailed. | Immich, AdGuard Home |
-| `report` | Never bumped. A newer release is pushed once and mailed on Sunday. | OpenCloud, Plex, QTS |
+| `report` | Never bumped. A newer release is pushed once and mailed on Sunday. | OpenCloud, QTS |
+| `package` | A QNAP package: each stable release is installed the first morning nobody is using it (nobody watching Plex, no other device on Tailscale), stopped and started again if it runs. A new major is pushed once and mailed. | Plex, Tailscale |
 
 A recreate that fails or does not become healthy is rolled back, except Immich's, whose database may already have migrated.
 
@@ -67,7 +68,7 @@ The stacks directory is the parent of this folder. Nothing in the Python is pinn
 | `updater/verdict.py` | The Workers AI request and its answer. |
 | `updater/notes.py` | Release notes and the pages they link, trimmed to breaking changes. |
 | `updater/composefile.py` | A compose file's image line changed with nothing else touched. |
-| `updater/releases.py` | Version rules, GitHub, Docker Hub, the Plex download feed, and QTS Live Update. |
+| `updater/releases.py` | Version rules, GitHub, Docker Hub, QTS Live Update, and the Plex and Tailscale QNAP packages with their checksum. |
 | `updater/mail.py` | The card mail. |
 | `updater/push.py` | The ntfy push for each update and each release to install by hand. |
 | `updater/runtime.py` | Docker over the socket, API 1.41 or the daemon's minimum if that is newer. Compose runs inside the compose container, with the files from the container labels. |

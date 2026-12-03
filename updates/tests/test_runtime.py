@@ -88,6 +88,21 @@ class ComposeLabelTests(unittest.TestCase):
             "compose", "--project-directory", "/s/dockge", "-p", "dockge", "-f", "/s/dockge/compose.yaml", "up", "-d", "--pull", "never",
         ])
 
+    def test_a_host_script_runs_privileged_in_the_nas_namespaces_and_is_removed(self):
+        from updater.runtime import Docker
+
+        docker = Docker()
+        replies = iter([{}, {"Id": "host"}, {}, {"StatusCode": 0}, {}])
+        with mock.patch.object(docker, "_request", side_effect=lambda *_args: next(replies)) as request, \
+                mock.patch.object(docker, "_read", return_value=b""):
+            self.assertEqual(docker.run_on_host("alpine/git@sha256:00", "echo $1", "/s/a.qpkg"), (0, ""))
+        create = request.call_args_list[1].args
+        self.assertEqual(create[1], "/containers/create")
+        self.assertEqual(create[2]["Entrypoint"], ["nsenter", "-t", "1", "-m", "-u", "-i", "-n", "--", "/bin/sh", "-c", "echo $1", "sh", "/s/a.qpkg"])
+        self.assertEqual(create[2]["User"], "0:0")
+        self.assertEqual(create[2]["HostConfig"], {"Privileged": True, "PidMode": "host", "NetworkMode": "none"})
+        self.assertEqual(request.call_args_list[-1].args[:2], ("DELETE", "/containers/host?force=1"))
+
     def test_immich_is_recreated_with_its_override(self):
         files = ("/stacks/immich/docker-compose.yml", "/stacks/immich/docker-compose.override.yml")
         test = test_jobs.ImmichTests("test_patch_pulls_the_exact_tag_and_retags_v3")

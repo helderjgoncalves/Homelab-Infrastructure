@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 import json
 import os
+import platform
 import re
 from pathlib import Path
 
@@ -15,20 +16,111 @@ from . import composefile
 from . import notes
 from .config import App, Config
 from .mail import Bump, Issue, Notice
-from .releases import Firmware, Release, choose, github_releases, hub_tags, latest_stable, newer, normalize_image, parse_version, plex_public, qts_public, wait_note
-from .runtime import Container, Docker, DockerError, Stack, log, passing, split_ref
+from .releases import (
+    Firmware, Package, Release, choose, download, github_releases, hub_tags, latest_stable, names_build, newer, normalize_image, parse_version,
+    plex_stable, qts_public, tailscale_stable, wait_note,
+)
+from .runtime import HERE, Container, Docker, DockerError, Stack, last_line, log, passing, split_ref
 from .verdict import HELD_AI, HELD_BREAKING, Verdict
 
 KINDS = {
     "floating": "updates this morning if the floating tag moved",
     "semver": "patch now, a new minor waits {days} days",
     "report": "pinned, email if a newer release exists",
+    "package": "each stable release by itself when nobody is using it, a new major is mailed",
 }
 LEADING_VERSION = re.compile(r"v?(\d+(?:\.\d+)*)")
 TAG_LINE = re.compile(r"v?(\d+(?:\.\d+)*)(-[A-Za-z][\w.-]*)?")
 HOLD_NOTE = "Unused images are kept until updates/state/prune.hold is deleted."
 PLEX_DOWNLOADS = "https://www.plex.tv/media-server-downloads/"
 QTS_DOWNLOADS = "https://www.qnap.com/en/download"
+TAILSCALE_CHANGELOG = "https://tailscale.com/changelog"
+PACKAGES = HERE / "state" / "packages"
+# Tries, 5 seconds apart, a Tailscale that was Running before the install gets to be Running again.
+TAILSCALE_BACK = 12
+# Tries, 5 seconds apart, Plex gets to answer with the new version after the install.
+PLEX_BACK = 36
+# The first lines of an install script: leave the one-shot container's cgroups, so the daemon the installer starts does not
+# die with the container.
+LEAVE_CONTAINER = r"""
+for procs in /sys/fs/cgroup/*/cgroup.procs; do
+  echo $$ > "$procs" || { echo "updates: cgroup"; exit 4; }
+done
+"""
+# Runs QNAP's installer $1 for the package installed in $dir. Without QINSTALL_PATH, which App Center sets, the installer
+# puts a second copy on the volume of the Public share. The installer's output goes to a file, which the daemon it starts
+# keeps open, and its exit code says nothing, so its last lines are printed.
+RUN_INSTALLER = r"""
+QINSTALL_PATH=${dir%/*}
+export QINSTALL_PATH
+sh "$1" > "$1.log" 2>&1
+tail -n 20 "$1.log"
+rm -f "$1.log"
+"""
+# Run on the NAS by Docker.run_on_host. $1 is how many tries, 5 seconds apart, to get a Running answer.
+TAILSCALE_STATUS = r"""
+dir=$(/sbin/getcfg Tailscale Install_Path -f /etc/config/qpkg.conf)
+tries=$1
+while :; do
+  out=$("$dir/tailscale" --socket=/tmp/tailscale/tailscaled.sock status --json 2>&1)
+  case $out in *'"BackendState": "Running"'*) break ;; esac
+  tries=$((tries - 1))
+  [ "$tries" -gt 0 ] || break
+  sleep 5
+done
+printf '%s\n' "$out"
+"""
+# Run on the NAS by Docker.run_on_host: $1 is the package, $2 the Enable value it was decided on.
+TAILSCALE_INSTALL = LEAVE_CONTAINER + r"""
+conf=/etc/config/qpkg.conf
+get() { /sbin/getcfg Tailscale "$@" -f "$conf"; }
+dir=$(get Install_Path)
+[ -x "$dir/Tailscale.sh" ] || { echo "updates: nowhere"; exit 5; }
+[ "$(get Enable -u -d FALSE)" = "$2" ] || { echo "updates: changed"; exit 3; }
+"$dir/Tailscale.sh" stop > /dev/null 2>&1
+""" + RUN_INSTALLER + r"""
+[ "$2" = FALSE ] || "$dir/Tailscale.sh" start > /dev/null 2>&1
+[ "$(get Install_Path)" = "$dir" ] || echo "updates: moved $dir to $(get Install_Path)"
+echo "updates: version $(get Version)"
+echo "updates: enabled $(get Enable -u -d FALSE)"
+echo "updates: binary $("$dir/tailscale" version 2>&1 | head -n 1)"
+"""
+# Asks Plex on the NAS with its own token, read there so it never leaves the NAS. An answer that is not 200 is null.
+PLEX_ASK = r"""
+conf=/etc/config/qpkg.conf
+dir=$(/sbin/getcfg PlexMediaServer Install_Path -f "$conf")
+token=$(sed -n 's/.* PlexOnlineToken="\([^"]*\)".*/\1/p' "$dir/Library/Plex Media Server/Preferences.xml" 2>/dev/null)
+ask() { curl -fsS -m 10 -H "Accept: application/json" -H "X-Plex-Token: $token" "http://127.0.0.1:32400$1" 2>/dev/null || echo null; }
+"""
+# Run on the NAS by Docker.run_on_host. $1 is how many tries, 5 seconds apart, to get an answer from Plex, and $2 the version
+# that answer must have, or empty for any.
+PLEX_STATUS = PLEX_ASK + r"""
+tries=$1
+while :; do
+  identity=$(ask /identity)
+  if [ "$identity" != null ]; then
+    [ -z "$2" ] && break
+    case $identity in *"\"version\":\"$2\""*) break ;; esac
+  fi
+  tries=$((tries - 1))
+  [ "$tries" -gt 0 ] || break
+  sleep 5
+done
+printf '{"identity": %s, "sessions": %s, "transcodes": %s}\n' "$identity" "$(ask /status/sessions)" "$(ask /transcode/sessions)"
+"""
+# Run on the NAS by Docker.run_on_host: $1 is the package. Someone may have pressed play since the check, so it asks again
+# just before Plex is stopped. Plex's installer stops Plex and always starts it again.
+PLEX_INSTALL = LEAVE_CONTAINER + PLEX_ASK + r"""
+[ -x "$dir/plex.sh" ] || { echo "updates: nowhere"; exit 5; }
+idle() { case $1 in *'"MediaContainer":{"size":0}'* | *'"MediaContainer":{"size":0,'*) return 0 ;; esac; return 1; }
+idle "$(ask /status/sessions)" && idle "$(ask /transcode/sessions)" || { echo "updates: busy"; exit 3; }
+"$dir/plex.sh" stop > /dev/null 2>&1
+""" + RUN_INSTALLER + r"""
+"$dir/plex.sh" start > /dev/null 2>&1
+now=$(/sbin/getcfg PlexMediaServer Install_Path -f "$conf")
+[ "$now" = "$dir" ] || echo "updates: moved $dir to $now"
+echo "updates: version $(/sbin/getcfg PlexMediaServer Version -f "$conf")"
+"""
 
 
 @dataclass
@@ -89,6 +181,9 @@ def explain(app: App, tag: str) -> list[tuple[str, str]]:
     """What each kind of new release does to `app` while it runs `tag`, from its config alone."""
     if app.policy == "report":
         return [("newer release", "emailed, installed by hand")]
+    if app.policy == "package":
+        alone = "by itself, the first morning nobody is using it"
+        return [("patch", alone), ("minor", alone), ("major", "emailed, installed by hand")]
     if app.policy == "semver":
         minor = f"by itself after {app.wait_days} days" if app.wait_days else "by itself"
         return [("patch", "by itself"), ("minor", _judged(app, False) if app.pin_minor else minor), ("major", _judged(app, True))]
@@ -125,13 +220,16 @@ def run(docker: Docker, config: Config, dry: bool, rejected: set[tuple[str, str]
         return outcome
     classify(config, running)
     steps, last = [], []
+    morning = Morning(docker, config, dry, outcome, rejected)
     for app in config.apps.values():
         if app.policy == "report":
+            continue
+        if app.policy == "package":
+            steps.append((app.key, lambda app=app: _package(app, outcome.notices, outcome.unchecked, morning)))
             continue
         update = update_semver if app.policy == "semver" else update_floating
         step = (app.key, lambda app=app, update=update: update(docker, config, running, dry, outcome, rejected, app, judge=judge))
         (last if config.compose_container in app.containers else steps).append(step)
-    morning = Morning(docker, config, dry, outcome, rejected)
     steps.append(("updater", lambda: collect_pinned(docker, config, running, outcome.notices, outcome.unchecked)))
     steps.append(("updater", lambda: collect_outside(docker, config, running, outcome.notices, outcome.unchecked, judge, morning)))
     for key, step in steps + last:
@@ -383,10 +481,13 @@ def release_url(app: App, version: str) -> str:
 
 
 def collect_notices(docker: Docker, config: Config, running: set[str], notices: list[Notice], judge: auto.Judge | None = None) -> None:
-    """Pinned releases, Plex, floating releases outside their tag, and semver releases not installed. Changes nothing."""
+    """Pinned releases, floating releases outside their tag, and semver and package releases not installed. Changes nothing."""
     collect_pinned(docker, config, running, notices)
     collect_outside(docker, config, running, notices, None, judge)
     for app in config.apps.values():
+        if app.policy == "package":
+            _package(app, notices)
+            continue
         if app.policy != "semver":
             continue
         try:
@@ -398,9 +499,6 @@ def collect_notices(docker: Docker, config: Config, running: set[str], notices: 
 def collect_pinned(docker: Docker, config: Config, running: set[str], notices: list[Notice], unchecked: list[tuple[str, str]] | None = None) -> None:
     for app in config.apps.values():
         if app.policy != "report":
-            continue
-        if app.releases == "plex":
-            _plex(app, notices, unchecked)
             continue
         if app.releases == "qts":
             _qts(app, notices, unchecked)
@@ -897,34 +995,151 @@ def _release_notice(docker: Docker, running: set[str], notices: list[Notice], ap
     log(f"{app.title} {current} -> {found.tag} (email)")
 
 
-def _plex(app: App, notices: list[Notice], unchecked: list[tuple[str, str]] | None = None) -> None:
-    current = os.environ.get("PLEX_VERSION", "").strip()
-    if not current:
-        log("plex is not running, skipped")
+def _package(app: App, notices: list[Notice], unchecked: list[tuple[str, str]] | None = None, morning: Morning | None = None) -> None:
+    (_plex if app.releases == "plex" else _tailscale)(app, notices, unchecked, morning)
+
+
+def _plex(app: App, notices: list[Notice], unchecked: list[tuple[str, str]] | None = None, morning: Morning | None = None) -> None:
+    """The QNAP package. update.sh asks the running Plex its version; a stable release goes in by itself while nobody watches.
+    Plex's installer always starts Plex, so a Plex that is not running is left alone."""
+    raw = os.environ.get("PLEX_VERSION", "").strip()
+    current = raw.split("-", 1)[0]
+    running = parse_version(current)
+    if running is None:
+        log(f"plex version {raw} could not be read" if raw else "plex is not running, skipped")
         return
-    running = ""
-    for line in reversed(current.splitlines()):
-        candidate = line.strip().split("-", 1)[0]
-        if parse_version(candidate):
-            running = candidate
-            break
-    if not running:
-        log("plex version could not be read")
-        return
+    machine = platform.machine()
     try:
-        found = plex_public()
+        found = plex_stable(machine)
     except Exception as exc:
         log(f"could not check Plex: {exc}")
         if unchecked is not None:
             unchecked.append((app.key, str(exc)))
         return
-    available = found.tag.split("-", 1)[0] if found else ""
-    left, right = parse_version(running), parse_version(available)
-    if found is None or left is None or right is None or not newer(right, left):
-        log(f"Plex {running or current} is current")
+    if found is None:
+        log("could not check Plex: its feed names no QNAP package for this NAS")
+        if unchecked is not None:
+            unchecked.append((app.key, "the Plex feed names no QNAP package for this NAS"))
         return
-    notices.append(Notice(app.key, running, available, PLEX_DOWNLOADS))
-    log(f"Plex {running} -> {available} (email)")
+    if not newer(found.version, running):
+        log(f"Plex {current} is current")
+        return
+    available = found.tag.split("-", 1)[0]
+    if found.version[0] != running[0]:
+        notices.append(Notice(app.key, current, available, PLEX_DOWNLOADS))
+        log(f"Plex {current} -> {available} is a new major, installed by hand (email)")
+        return
+    if morning is None:
+        notices.append(Notice(app.key, current, available, PLEX_DOWNLOADS, False, "auto"))
+        return
+    if (app.key, available) in morning.rejected:
+        notices.append(Notice(app.key, current, available, PLEX_DOWNLOADS))
+        log(f"plex {available} failed to install before, installed by hand (email)")
+        return
+    users = watching(_plex_status(morning.docker, 1, ""))
+    if users is None:
+        log("could not check Plex: it did not say who is watching")
+        if unchecked is not None:
+            unchecked.append((app.key, "Plex did not say who is watching"))
+        return
+    if users:
+        notices.append(Notice(app.key, current, available, PLEX_DOWNLOADS, False, "busy"))
+        log(f"Plex {current} -> {available} waits: {', '.join(users)}")
+        return
+    log(f"plex {current} -> {available} ({found.file}), stopped and started again")
+    if morning.dry:
+        return
+    failure, stopped = _install_plex(morning.docker, found, machine)
+    if failure == "busy":
+        log(f"someone started watching Plex before {available} went in, so it is tried again the next morning")
+        return
+    if not failure and stopped:
+        after = _plex_identity(_plex_status(morning.docker, PLEX_BACK, found.tag))
+        if after != found.tag:
+            failure = (f"Plex did not come back as {available} within {PLEX_BACK * 5 // 60} minutes: it "
+                       f"{'answers ' + after if after else 'does not answer'}. Look at it in App Center.")
+    elif stopped and not _plex_identity(_plex_status(morning.docker, PLEX_BACK, "")):
+        failure += " Plex did not come back either; start it in App Center."
+    if failure:
+        morning.outcome.rejected.append((app.key, available))
+        morning.outcome.issues.append(Issue(app.key, f"{available} was not installed by itself: {failure} Install it by hand from {found.url}."))
+        return
+    morning.outcome.bumps.append(Bump(app.key, current, available, PLEX_DOWNLOADS))
+    log(f"plex updated to {available} and answers again")
+
+
+def watching(status: dict | None) -> list[str] | None:
+    """Who plays something, or "a download or conversion" when only the transcoder runs. None when Plex would not say."""
+    status = status or {}
+    sessions, transcodes = status.get("sessions"), status.get("transcodes")
+    if not isinstance(sessions, dict) or not isinstance(transcodes, dict):
+        return None
+    playing = sessions.get("MediaContainer") or {}
+    users = []
+    for item in playing.get("Metadata") or []:
+        player = item.get("Player") or {}
+        user, device = (item.get("User") or {}).get("title") or "someone", player.get("title") or player.get("product")
+        users.append(f"{user} on {device}" if device else user)
+    if playing.get("size") and not users:
+        users.append("someone")
+    if not users and (transcodes.get("MediaContainer") or {}).get("size"):
+        users.append("a download or conversion")
+    return sorted(users)
+
+
+def _plex_identity(status: dict | None) -> str:
+    """The version the running Plex answers with, empty when it does not answer."""
+    identity = (status or {}).get("identity")
+    return str((identity.get("MediaContainer") or {}).get("version") or "") if isinstance(identity, dict) else ""
+
+
+def _plex_status(docker: Docker, tries: int, version: str) -> dict | None:
+    """Plex's identity, sessions and transcoder sessions, asked on the NAS. None when the script could not run."""
+    try:
+        _code, output = docker.run_on_host(auto.TOOLS, PLEX_STATUS, str(tries), version)
+        status = json.loads(output)
+    except (DockerError, ValueError) as exc:
+        log(f"plex status could not be read: {last_line(str(exc))}")
+        return None
+    return status if isinstance(status, dict) else None
+
+
+def _install_plex(docker: Docker, package: Package, machine: str) -> tuple[str, bool]:
+    """Download, check and install `package`. Return (failure, whether Plex was stopped): ("", True) when QTS then lists the new
+    version, ("busy", False) when someone started watching meanwhile."""
+    PACKAGES.mkdir(parents=True, exist_ok=True)
+    target = PACKAGES / package.file
+    listed = ".".join(package.tag.split("-", 1)[0].split(".")[:3])
+    try:
+        try:
+            download(package, target)
+        except Exception as exc:
+            return _sentence(f"The download failed: {exc}"), False
+        with target.open("rb") as handle:
+            header = handle.read(8192)
+        if not names_build(header, "Plex Media Server", listed, machine):
+            return f"{package.file} does not say it is Plex Media Server {listed} for a {machine} CPU, so it was not run.", False
+        try:
+            code, output = docker.run_on_host(auto.TOOLS, PLEX_INSTALL, str(target))
+        except DockerError as exc:
+            return _sentence(f"The installer could not be started: {exc}"), False
+    finally:
+        target.unlink(missing_ok=True)
+    lines = output.splitlines()
+    if code == 3 or "updates: busy" in lines:
+        return "busy", False
+    if code == 4 or "updates: cgroup" in lines:
+        return "It could not leave the one-shot container's cgroups, so Plex was not stopped and nothing was installed.", False
+    if code == 5 or "updates: nowhere" in lines:
+        return "QTS lists no install folder with plex.sh, so Plex was not stopped and nothing was installed.", False
+    said = dict(line.removeprefix("updates: ").split(" ", 1) for line in lines if line.startswith("updates: ") and " " in line[9:])
+    if "moved" in said:
+        return f"The installer moved Plex: {said['moved'].replace(' to ', ', now ')}. Put it back in App Center.", True
+    version = said.get("version", "").strip()
+    if version != listed:
+        detail = last_line("\n".join(line for line in lines if not line.startswith("updates: ")))
+        return f"After the installer, QTS lists {version or 'no version'}." + (f" Its last line: {detail}" if detail else ""), True
+    return "", True
 
 
 def _qts(app: App, notices: list[Notice], unchecked: list[tuple[str, str]] | None = None) -> None:
@@ -955,6 +1170,139 @@ def _qts(app: App, notices: list[Notice], unchecked: list[tuple[str, str]] | Non
         return
     notices.append(Notice(app.key, running.label, found.label, found.url or QTS_DOWNLOADS))
     log(f"QTS {running.label} -> {found.label} (email)")
+
+
+def _tailscale(app: App, notices: list[Notice], unchecked: list[tuple[str, str]] | None = None, morning: Morning | None = None) -> None:
+    """The QNAP package. update.sh reads its version and whether it is on; a stable release goes in by itself while it is off."""
+    raw = os.environ.get("TAILSCALE_VERSION", "").strip()
+    current = raw.split("-", 1)[0]
+    running = parse_version(current)
+    if running is None:
+        log(f"tailscale version {raw} could not be read" if raw else "tailscale is not installed, skipped")
+        return
+    machine = platform.machine()
+    try:
+        found = tailscale_stable(machine)
+    except Exception as exc:
+        log(f"could not check Tailscale: {exc}")
+        if unchecked is not None:
+            unchecked.append((app.key, str(exc)))
+        return
+    if found is None:
+        log("could not check Tailscale: the stable feed names no stable package for this NAS")
+        if unchecked is not None:
+            unchecked.append((app.key, "the stable feed names no stable package for this NAS"))
+        return
+    if not newer(found.version, running):
+        log(f"Tailscale {current} is current")
+        return
+    available = found.tag
+    if found.version[0] != running[0]:
+        notices.append(Notice(app.key, current, available, TAILSCALE_CHANGELOG))
+        log(f"Tailscale {current} -> {available} is a new major, installed by hand (email)")
+        return
+    if morning is None:
+        notices.append(Notice(app.key, current, available, TAILSCALE_CHANGELOG, False, "auto"))
+        return
+    if (app.key, available) in morning.rejected:
+        notices.append(Notice(app.key, current, available, TAILSCALE_CHANGELOG))
+        log(f"tailscale {available} failed to install before, installed by hand (email)")
+        return
+    enabled = os.environ.get("TAILSCALE_ENABLED", "").strip().upper() or "FALSE"
+    state = ""
+    if enabled != "FALSE":
+        status = _tailscale_status(morning.docker, 1)
+        if status is None:
+            log("could not check Tailscale: it is enabled, but tailscaled did not answer")
+            if unchecked is not None:
+                unchecked.append((app.key, "Tailscale is enabled, but tailscaled did not answer"))
+            return
+        state = str(status.get("BackendState") or "")
+        others = connected(status)
+        if others:
+            notices.append(Notice(app.key, current, available, TAILSCALE_CHANGELOG, False, "busy"))
+            log(f"Tailscale {current} -> {available} waits: {', '.join(others)} connected")
+            return
+    log(f"tailscale {current} -> {available} ({found.file})" + (f", stopped and started again from {state}" if state else ""))
+    if morning.dry:
+        return
+    failure, stopped = _install_tailscale(morning.docker, found, machine, enabled)
+    if failure == "changed":
+        log(f"Tailscale was turned on or off before {available} went in, so it is tried again the next morning")
+        return
+    if failure:
+        morning.outcome.rejected.append((app.key, available))
+        morning.outcome.issues.append(Issue(app.key, f"{available} was not installed by itself: {failure} Install it by hand from {found.url}."))
+    else:
+        morning.outcome.bumps.append(Bump(app.key, current, available, TAILSCALE_CHANGELOG))
+        log(f"tailscale updated to {available}")
+    if not (state and stopped):
+        return
+    after = _tailscale_status(morning.docker, TAILSCALE_BACK if state == "Running" else 1)
+    now = str((after or {}).get("BackendState") or "")
+    if now != state:
+        morning.outcome.issues.append(Issue(app.key, f"Tailscale did not come back after the install: it was {state} and is "
+                                                     f"{now or 'not answering'}. Start it in App Center."))
+    else:
+        log(f"tailscale is {now} again")
+
+
+def connected(status: dict) -> list[str]:
+    """The other devices with a live session to this one, by name."""
+    peers = status.get("Peer") or {}
+    return sorted({str(peer.get("HostName") or peer.get("DNSName") or key) for key, peer in peers.items() if isinstance(peer, dict) and peer.get("Active")})
+
+
+def _tailscale_status(docker: Docker, tries: int) -> dict | None:
+    """`tailscale status --json` on the NAS, None when tailscaled does not answer."""
+    try:
+        _code, output = docker.run_on_host(auto.TOOLS, TAILSCALE_STATUS, str(tries))
+        status = json.loads(output)
+    except (DockerError, ValueError) as exc:
+        log(f"tailscale status could not be read: {last_line(str(exc))}")
+        return None
+    return status if isinstance(status, dict) else None
+
+
+def _install_tailscale(docker: Docker, package: Package, machine: str, enabled: str) -> tuple[str, bool]:
+    """Download, check and install `package`, stopping and starting it again when enabled. Return (failure, whether Tailscale was
+    stopped): ("", True) when Tailscale then reports the new version, ("changed", False) when it was turned on or off meanwhile."""
+    PACKAGES.mkdir(parents=True, exist_ok=True)
+    target = PACKAGES / package.file
+    try:
+        try:
+            download(package, target)
+        except Exception as exc:
+            return _sentence(f"The download failed: {exc}"), False
+        with target.open("rb") as handle:
+            header = handle.read(8192)
+        if not names_build(header, "Tailscale", package.tag, machine):
+            return f"{package.file} does not say it is Tailscale {package.tag} for a {machine} CPU, so it was not run.", False
+        try:
+            code, output = docker.run_on_host(auto.TOOLS, TAILSCALE_INSTALL, str(target), enabled)
+        except DockerError as exc:
+            return _sentence(f"The installer could not be started: {exc}"), False
+    finally:
+        target.unlink(missing_ok=True)
+    lines = output.splitlines()
+    said = dict(line.removeprefix("updates: ").split(" ", 1) for line in lines if line.startswith("updates: ") and " " in line[9:])
+    if code == 3 or "updates: changed" in lines:
+        return "changed", False
+    if code == 4 or "updates: cgroup" in lines:
+        return "It could not leave the one-shot container's cgroups, so Tailscale was not stopped and nothing was installed.", False
+    if code == 5 or "updates: nowhere" in lines:
+        return "QTS lists no install folder with Tailscale.sh, so Tailscale was not stopped and nothing was installed.", False
+    if "moved" in said:
+        return f"The installer moved Tailscale: {said['moved'].replace(' to ', ', now ')}. Put it back in App Center.", True
+    version = said.get("version", "").split("-", 1)[0]
+    binary = said.get("binary", "").strip()
+    if version != package.tag or binary != package.tag:
+        shown = f"QTS lists {version or 'no version'} and the binary says {binary or 'nothing'}"
+        detail = last_line("\n".join(line for line in lines if not line.startswith("updates: ")))
+        return f"After the installer, {shown}." + (f" Its last line: {detail}" if detail else ""), True
+    if said.get("enabled", "").strip() != enabled:
+        return f"The installer changed Enable from {enabled} to {said.get('enabled', '').strip() or 'nothing'}; set it back in App Center.", True
+    return "", True
 
 
 def _lower(left: str, right: str) -> str:

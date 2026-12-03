@@ -489,7 +489,7 @@ class PullRetryTests(unittest.TestCase):
 class RunTests(unittest.TestCase):
     def setUp(self):
         for patcher in (
-            mock.patch.dict(os.environ, {"PLEX_VERSION": "", "QTS_VERSION": ""}),
+            mock.patch.dict(os.environ, {"PLEX_VERSION": "", "QTS_VERSION": "", "TAILSCALE_VERSION": ""}),
             mock.patch.object(jobs, "github_releases", return_value=[]),
             mock.patch.object(jobs, "hub_tags", return_value=[]),
         ):
