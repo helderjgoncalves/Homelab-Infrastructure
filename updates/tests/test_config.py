@@ -317,8 +317,8 @@ class AutoConfigTests(unittest.TestCase):
     def test_home_assistant_asks_about_what_its_notes_name_in_shadow(self):
         self.assertEqual({key: app.ask_named for key, app in APPS.items() if app.ask_named}, {"homeassistant": "shadow"})
 
-    def test_immich_and_home_assistant_wait(self):
-        self.assertEqual({key: app.wait_days for key, app in APPS.items() if app.wait_days}, {"immich": 7, "homeassistant": 3})
+    def test_only_immich_waits(self):
+        self.assertEqual({key: app.wait_days for key, app in APPS.items() if app.wait_days}, {"immich": 7})
 
     def test_photos_dns_and_ingress_are_critical(self):
         self.assertEqual({key for key, app in APPS.items() if app.critical}, {"immich", "adguard", "traefik"})
@@ -327,9 +327,8 @@ class AutoConfigTests(unittest.TestCase):
         hand = "emailed, installed by hand"
         shadow = "emailed with Workers AI's verdict (shadow), installed by hand"
         asked = "Workers AI is asked: by itself if nothing needs doing by hand, else emailed"
-        waited = "Workers AI is asked, 3 days after it is out: by itself if nothing needs doing by hand, else emailed"
         cases = [
-            ("homeassistant", "2026.11.3", [("patch", waited), ("minor", waited), ("major", waited)]),
+            ("homeassistant", "2026.11.3", [("patch", asked), ("minor", asked), ("major", asked)]),
             ("zigbee2mqtt", "2.14", [("patch", "by itself"), ("minor", shadow), ("major", shadow)]),
             ("radarr", "latest", [("patch", "by itself"), ("minor", "by itself"), ("major", asked)]),
             ("traefik", "v3", [("patch", "by itself"), ("minor", "by itself"), ("major", hand)]),

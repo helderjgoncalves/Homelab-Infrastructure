@@ -631,7 +631,7 @@ class HomeAssistantAutoTests(AutoCase):
             {"old": "2026.11.3", "new": "2026.11.4"},
         )
         self.docker.paths.update(paths)
-        self.app = replace(self.app, wait_days=APPS["homeassistant"].wait_days)
+        self.app = replace(self.app, wait_days=3)
         self.config = replace(CONFIG, apps={**APPS, "homeassistant": self.app})
         self.releases = [noted("2026.11.3", 40), noted("2026.11.4", 2, "- Fix a thing.")]
         self.assertEqual((self.collect("").bumps, self.asked), ([], []))
