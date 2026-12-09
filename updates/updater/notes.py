@@ -36,7 +36,12 @@ GENERIC = {
 LINK = re.compile(r"\[([^\]]+)\]\((https://[^)\s]+)\)")
 DEFINITION = re.compile(r"^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*\S+.*$", re.M)
 # A dependency moved to a new version, "- Bump zha to 2.5.2 (#195925)": it names a library, not a change to what is set up.
-BUMP = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?(?:bump(?:s|ed)?|update[sd]?|upgrade[sd]?)\b[^\n]*?\bto[ \t]+v?\d[^\n]*$", re.I | re.M)
+# The line ends at the version and its brackets: "Updated Z-Wave JS to 15.0; the old server no longer works" is a change.
+BUMP = re.compile(
+    r"^[ \t]*(?:[-*+][ \t]+)?(?:bump(?:s|ed)?|update[sd]?|upgrade[sd]?)\b[^\n]*?\bto[ \t]+v?\d[\w.+-]*(?:[ \t]+in[ \t]+[\w./-]+)?"
+    r"(?:[ \t]*(?:\([^()\n]*\)|\[[^\[\]\n]*\]))*[ \t]*$",
+    re.I | re.M,
+)
 # A heading of its own: "**AprilAire**" or "## 2026.12.0", where Home Assistant's notes start the change of one integration.
 CHANGE_START = re.compile(r"^[ \t]*(?:\*\*[^*\n]+\*\*|#{1,6}[ \t].*)[ \t]*$", re.M)
 BARE = re.compile(r"https://[^\s<>()\[\]\"'`]+")

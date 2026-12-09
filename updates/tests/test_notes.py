@@ -136,3 +136,11 @@ class NotesTests(unittest.TestCase):
         self.assertEqual(notes.named("- Bump zha to 2.5.2 (@TheJulianJES - #195925)\n- Updated zigpy to 0.80.0", ["zha", "zigpy"]), [])
         self.assertEqual(notes.named("- Bump zha to 2.5.2\n- zha groups are renamed.", ["zha"]), ["zha"])
         self.assertEqual(notes.named("- Upgrades zigpy to v0.80.0 (/integrations/zha/)", ["zha"], "/integrations/{}/"), [])
+        self.assertEqual(notes.named("- Bump zha to 0.0.80 ([@TheJulianJES] - [#195925]) ([zha docs])", ["zha"]), [])
+        self.assertEqual(notes.named("- Bump pyElectra to 1.2.15 in electrasmart (@noamokman - #195140)", ["electrasmart"]), [])
+
+    def test_a_bump_that_goes_on_to_say_what_changes_names_it(self):
+        pattern = "/integrations/{}/"
+        self.assertEqual(notes.named("- Updated Z-Wave JS to 15.0; the old server no longer works (/integrations/zwave_js/)", ["zwave_js"], pattern), ["zwave_js"])
+        self.assertEqual(notes.named("**MQTT**\nUpdated the minimum broker to 5.0, older brokers stop connecting (/integrations/mqtt/)", ["mqtt"], pattern), ["mqtt"])
+        self.assertEqual(notes.named("- Bump pywaze to 1.2.3 and close Waze clients on unload (/integrations/waze_travel_time/)", ["waze_travel_time"], pattern), ["waze_travel_time"])
