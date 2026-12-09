@@ -111,3 +111,28 @@ class NotesTests(unittest.TestCase):
     def test_undone(self):
         self.assertEqual(notes.undone("Fine. The database is migrated and can't be rolled back. Done."), ["The database is migrated and can't be rolled back"])
         self.assertEqual(notes.undone("Rolled back the change."), [])
+
+    APRILAIRE = (
+        "## 2026.12.0\n**AccuWeather**\n\nThe direction attribute is lowercase.\n\n(@bieniu - #194057) (AccuWeather documentation (/integrations/accuweather/))\n\n"
+        "**AprilAire**\n\nA thermostat is identified by its padded MAC address.\n\n"
+        "The migration cannot be undone. If you later downgrade, a migrated entry will fail to set up.\n\n"
+        "(@chamberlain2007 - #186563) (AprilAire documentation (/integrations/aprilaire/))\n\n"
+        "**Utility Meter**\n\nOffsets of 28 days move to 27.\n\n(@emontnemery - #191901) (Utility Meter documentation (/integrations/utility_meter/))\n"
+    )
+
+    def test_a_change_that_cant_be_undone_counts_only_for_an_integration_set_up(self):
+        pattern = "/integrations/{}/"
+        self.assertEqual(notes.undone(self.APRILAIRE, ["utility_meter", "zha"], pattern), [])
+        self.assertEqual(notes.undone(self.APRILAIRE, ["aprilaire"], pattern), ["The migration cannot be undone"])
+        # Words alone can't tell which app a sentence is about, so it counts.
+        self.assertEqual(notes.undone(self.APRILAIRE, ["utility_meter"]), ["The migration cannot be undone"])
+
+    def test_a_change_that_cant_be_undone_with_no_integration_named_counts(self):
+        pattern = "/integrations/{}/"
+        self.assertEqual(notes.undone("**Database**\n\nThe schema migration can't be undone.\n", ["zha"], pattern), ["The schema migration can't be undone"])
+        self.assertEqual(notes.undone("The schema migration can't be undone.", ["zha"], pattern), ["The schema migration can't be undone"])
+
+    def test_a_dependency_bump_does_not_name_what_is_set_up(self):
+        self.assertEqual(notes.named("- Bump zha to 2.5.2 (@TheJulianJES - #195925)\n- Updated zigpy to 0.80.0", ["zha", "zigpy"]), [])
+        self.assertEqual(notes.named("- Bump zha to 2.5.2\n- zha groups are renamed.", ["zha"]), ["zha"])
+        self.assertEqual(notes.named("- Upgrades zigpy to v0.80.0 (/integrations/zha/)", ["zha"], "/integrations/{}/"), [])

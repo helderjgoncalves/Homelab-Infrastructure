@@ -22,7 +22,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from . import push
+from . import board, push
 from .auto import Judge
 from .config import Config, ConfigError, load as load_config
 from .jobs import Outcome, collect_notices, explain, run
@@ -97,12 +97,14 @@ def main(argv: list[str]) -> int:
         if digest:
             notices = _notices(docker, config, _judge(docker, config, asking=False))
             _push_releases(notices, dry)
+            _board(docker, config, notices, [], dry)
             code = _send_report(notices, [], [], dry, weekly=True)
             _weekly_prune(docker, dry)
             return code
         if "--notify-only" in argv:
             notices = _notices(docker, config, _judge(docker, config, asking=False))
             _push_releases(notices, dry)
+            _board(docker, config, notices, [], dry)
             return _send_notices(notices, dry)
         outcome = Outcome()
         # A dry run asks too, to show what Workers AI says, but keeps nothing.
@@ -125,6 +127,7 @@ def main(argv: list[str]) -> int:
             outcome.issues.extend(_prune_error())
         _push(outcome.bumps, dry)
         _push_releases(outcome.notices, dry)
+        _board(docker, config, outcome.notices, outcome.bumps, dry)
         return _send_report(outcome.notices, outcome.bumps, outcome.issues, dry)
     finally:
         if not dry:
@@ -261,6 +264,15 @@ def _send_notices(notices, dry: bool) -> int:
     return failed
 
 
+def _board(docker: Docker, config: Config, notices, bumps: list[Bump], dry: bool) -> None:
+    if dry:
+        return
+    try:
+        board.update(docker, config, notices, bumps, _clock()[1])
+    except Exception as exc:
+        log(f"could not write the Updates box in Homer: {exc}")
+
+
 def _notices(docker: Docker, config: Config, judge: Judge | None = None) -> list:
     notices: list = []
     try:
@@ -297,7 +309,7 @@ def _load_verdicts() -> tuple[dict[tuple[str, str], Verdict], dict[tuple[str, st
     if VERDICTS.is_file():
         for line in VERDICTS.read_text().splitlines():
             parts = line.split("\t")
-            if len(parts) in (7, 8) and parts[3] in ("auto", "manual"):
+            if len(parts) in (7, 8) and parts[3] in ("auto", "manual", "shadow"):
                 known[(parts[1], parts[2])] = Verdict(parts[3], _items(parts[4]), _items(parts[5]), held=parts[7] if len(parts) == 8 else "")
                 prints[(parts[1], parts[2])] = parts[6]
     return known, prints

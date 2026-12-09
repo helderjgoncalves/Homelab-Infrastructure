@@ -764,6 +764,10 @@ def _decide(judge: auto.Judge, app: App, infos: list[Container], current: tuple[
         return "manual", Verdict("manual", (f"{available} went in by itself before, and was rolled back because it did not become healthy.",))
     if app.critical and found.version[:1] != current[:1]:
         return "plain", None
+    # A known break is not hidden while a newer release waits out its days.
+    carried = judge.carried(app.key, current, found.version)
+    if carried is not None:
+        return "manual", carried
     if app.wait_days:
         since = auto.line_since(releases, current, found.version, size)
         if since is None or datetime.now(timezone.utc) - since < timedelta(days=app.wait_days):
@@ -776,6 +780,8 @@ def _decide(judge: auto.Judge, app: App, infos: list[Container], current: tuple[
         return "unanswered", Verdict("manual", (judge.unavailable,))
     if verdict is None:
         return ("pending" if judge.waiting(app.key, available) else "unanswered"), None
+    if verdict.decision == "shadow":
+        return "shadow", verdict
     if not verdict.auto:
         return "manual", verdict
     return ("auto" if app.auto == "on" else "shadow"), verdict

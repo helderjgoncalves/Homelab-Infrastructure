@@ -24,6 +24,12 @@ Every release that needs a hand is pushed once, the first morning it is seen: "R
 
 `updates/state/` remembers what was already mailed. It is gitignored. A lock older than four hours belongs to a run that died; the next run clears it and mails that it did.
 
+## Homer
+
+Each morning run, the Sunday run and `--notify-only` write `homer/assets/updates.json`, which Homer shows under the services as one closed line, such as "1 update to install by hand · 4 updated in the last 7 days" (`message.url` in `homer/assets/config.yml`, the look in `custom.css`). Opened, it lists the releases to install by hand first, with the version they replace, their notes and why they wait, then what was updated in the last 7 days, newest first, one line an app, tagged when Workers AI let it in or it was installed by hand. With nothing to show the file has an empty title and content, and Homer hides the box. The file is gitignored.
+
+`state/board-pending.tsv` keeps each release to install by hand with the image (or, for Plex, QTS and Tailscale, the version) its app ran when it was listed. A release that is no longer listed while its app runs another image went in by hand, and moves to the week. One whose app runs the same image, as when its check failed or the media stack sleeps, stays up to 14 days. `state/board-recent.tsv` keeps the week's updates, since the Sunday mail clears its own list. A box that can't be written is logged and changes nothing else.
+
 ## Heartbeat
 
 After every run except `--dry-run` and `--check`, `update.sh` tells an Uptime Kuma push monitor how it went: up when the run finished and any mail went out, down when it did not, such as when Resend is unreachable. Kuma alerts through ntfy on a down, and when a day passes with no heartbeat at all: cron stopped, or the run died before it could mail.

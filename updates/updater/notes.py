@@ -35,6 +35,10 @@ GENERIC = {
 }
 LINK = re.compile(r"\[([^\]]+)\]\((https://[^)\s]+)\)")
 DEFINITION = re.compile(r"^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*\S+.*$", re.M)
+# A dependency moved to a new version, "- Bump zha to 2.5.2 (#195925)": it names a library, not a change to what is set up.
+BUMP = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?(?:bump(?:s|ed)?|update[sd]?|upgrade[sd]?)\b[^\n]*?\bto[ \t]+v?\d[^\n]*$", re.I | re.M)
+# A heading of its own: "**AprilAire**" or "## 2026.12.0", where Home Assistant's notes start the change of one integration.
+CHANGE_START = re.compile(r"^[ \t]*(?:\*\*[^*\n]+\*\*|#{1,6}[ \t].*)[ \t]*$", re.M)
 BARE = re.compile(r"https://[^\s<>()\[\]\"'`]+")
 LINKED = re.compile(r"release notes|migration guide|upgrade guide|upgrading|breaking", re.I)
 # What a rollback can't take back. Each match is shown with its whole sentence.
@@ -174,7 +178,7 @@ def named(text: str, terms, pattern: str = "{}") -> list[str]:
     found = []
     # A link's definition (`[zha docs]: …/integrations/zha/`) names what every line of the notes links, fixes too, and is kept only
     # in notes short enough not to be trimmed.
-    text = DEFINITION.sub("", text)
+    text = BUMP.sub("", DEFINITION.sub("", text))
     for term in sorted(set(terms)):
         if pattern == "{}":
             hit = re.search(rf"(?<![\w-]){re.escape(term)}(?![\w-])", text) is not None
@@ -227,10 +231,16 @@ def setup_words(block: str) -> set[str]:
     return found
 
 
-def undone(text: str) -> list[str]:
-    """Sentences saying a change can't be undone."""
+def undone(text: str, terms=(), pattern: str = "{}") -> list[str]:
+    """Sentences saying a change can't be undone.
+
+    With a `pattern` that links an integration (`/integrations/{}/`), one under a heading whose section links only integrations
+    this setup does not use (`terms`) is left out: "The migration cannot be undone" under **AprilAire**, with no AprilAire here.
+    """
     found = []
     for match in UNDONE.finditer(text):
+        if not _about_setup(text, match.start(), set(terms), pattern):
+            continue
         start = max(text.rfind(".", 0, match.start()), text.rfind("\n", 0, match.start())) + 1
         end = SENTENCE_END.search(text, match.end())
         # A long sentence is cut around what was found.
@@ -240,6 +250,20 @@ def undone(text: str) -> list[str]:
         if sentence not in found:
             found.append(sentence)
     return found
+
+
+def _about_setup(text: str, at: int, terms: set[str], pattern: str) -> bool:
+    """Whether the change at `at` may be about this setup: False only when its section links integrations, none of them used."""
+    if "{}" not in pattern or pattern == "{}":
+        return True
+    starts = [heading.start() for heading in CHANGE_START.finditer(text)]
+    begin = max((start for start in starts if start <= at), default=None)
+    if begin is None:
+        return True
+    end = min((start for start in starts if start > at), default=len(text))
+    head, tail = (re.escape(part) for part in pattern.split("{}", 1))
+    linked = set(re.findall(rf"{head}([\w-]+){tail}", text[begin:end]))
+    return not linked or bool(linked & terms)
 
 
 def _section(lines: list[str], fragment: str) -> list[str]:

@@ -74,6 +74,8 @@ class Question:
     notes: str = ""
     # Files in the container the updater saves before the move and puts back if it rolls back.
     saved: tuple[str, ...] = ()
+    # What the notes name that this setup uses, asked about rather than held for (ask_named).
+    named: tuple[str, ...] = ()
 
 
 def configured(env: dict[str, str]) -> bool:
@@ -101,6 +103,8 @@ def messages(question: Question) -> list[dict]:
         f"Release notes after {question.running} up to {question.available}, trimmed to breaking changes, deprecations, removals and migrations:",
         f"<notes>\n{question.notes.strip()}\n</notes>",
     ]
+    if question.named:
+        parts += ["", f"The notes name {', '.join(question.named)}, which this setup uses. For each, say whether its change touches this setup, judged from the compose service and the files above, and quote the note."]
     return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": "\n".join(parts)}]
 
 

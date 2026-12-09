@@ -58,7 +58,7 @@ The stacks directory is the parent of this folder. Nothing in the Python is pinn
 | --- | --- |
 | `update.sh` | Starts the run. Under cron (root) it runs `python:3.14-alpine` as the owner of this script, with the Docker socket and the stacks directory mounted. Then sends the heartbeat. |
 | `config.toml` | The apps, their policy, releases and version sources, and the compose container. |
-| `icons/` | One `<key>.png` per app, for the mail and the push. Both link them on GitHub, so they stay at this path, and a new icon shows once it is pushed. |
+| `icons/` | One `<key>.png` per app, for the mail, the push and the Updates box in Homer. Both link them on GitHub, so they stay at this path, and a new icon shows once it is pushed. |
 | `state/` | What the runs remember, the log and the rollback copies. Gitignored. |
 | `docs/` | The details behind this page, and the sample mail in `docs/images/`. |
 | `updater/config.py` | Reads `config.toml`, and refuses anything it does not understand. |
@@ -71,6 +71,7 @@ The stacks directory is the parent of this folder. Nothing in the Python is pinn
 | `updater/releases.py` | Version rules, GitHub, Docker Hub, QTS Live Update, and the Plex and Tailscale QNAP packages with their checksum. |
 | `updater/mail.py` | The card mail. |
 | `updater/push.py` | The ntfy push for each update and each release to install by hand. |
+| `updater/board.py` | The Updates box at the top of Homer, `homer/assets/updates.json`. |
 | `updater/runtime.py` | Docker over the socket, API 1.41 or the daemon's minimum if that is newer. Compose runs inside the compose container, with the files from the container labels. |
 | `tests/` | One file per module above, and `support.py` with the fake Docker and the shared fixtures. No Docker. |
 

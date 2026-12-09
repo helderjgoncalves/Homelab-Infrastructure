@@ -20,7 +20,7 @@ from . import composefile
 from . import notes
 from .composefile import Edit
 from .config import App
-from .releases import Release, newer
+from .releases import Release, newer, parse_version
 from .runtime import HERE, STACKS, Container, Docker, DockerError, Stack, last_line, log
 from .verdict import HELD_AI, HELD_BREAKING, MODEL, Question, Unavailable, Verdict, VerdictError, ask, messages
 
@@ -55,6 +55,7 @@ RETRY_DAYS = 3
 # Words an answer quotes, as the prompt asks it to quote the note line behind a reason. Shorter ones are names, not lines.
 QUOTED = re.compile(r"[\"“”]([^\"“”]{8,300})[\"“”]")
 ELLIPSIS = re.compile(r"\.\.\.|…")
+CARRIED = "{version} was held for breaking changes, and this update would install it too."
 MISQUOTED = "Workers AI quoted words the notes it was shown don't have (“{quote}”), so its reasons can't be checked."
 
 
@@ -92,6 +93,9 @@ class Judge:
         in the journal.
         """
         key = (app.key, version)
+        carried = self.carried(app.key, current, target.version)
+        if carried is not None:
+            return carried
         known = self.known.get(key)
         if known is not None and (not self.asking or not self.prints.get(key)):
             return known
@@ -141,6 +145,8 @@ class Judge:
             wrong = misquoted(answer, messages(question)[1]["content"])
             if wrong and found.auto:
                 found = Verdict("manual", (MISQUOTED.format(quote=wrong[0]), *answer.reasons)[:5], answer.actions)
+            if found.auto and question.named and app.ask_named == "shadow":
+                found = replace(found, decision="shadow")
         self._keep(key, found, shown)
         self._journal({**entry, "decision": _plain(found)})
         log(f"{app.key} {version}: {found.decision}. {' '.join(found.reasons)}")
@@ -156,6 +162,24 @@ class Judge:
         if first is not None:
             return (self.today - first).days < RETRY_DAYS
         return not self.asking and (key, version) not in self.known
+
+    def carried(self, key: str, current: tuple[int, ...], target: tuple[int, ...]) -> Verdict | None:
+        """A release past the one running that was held for breaking changes holds every later one: it would go in with them.
+
+        Workers AI is not asked, so an answer about the newer notes can't wave the older break through. Once that release is
+        installed by hand, it is the one running and no longer in between.
+        """
+        held = []
+        for (app_key, version), found in self.known.items():
+            parsed = parse_version(version)
+            if app_key != key or found.decision != "manual" or found.held not in (HELD_AI, HELD_BREAKING) or parsed is None:
+                continue
+            if newer(parsed, current) and newer(target, parsed):
+                held.append((parsed, version, found))
+        if not held:
+            return None
+        _parsed, version, found = min(held, key=lambda item: item[0])
+        return Verdict("manual", (CARRIED.format(version=version), *found.reasons)[:5], found.actions, held=found.held)
 
     def overrule(self, key: str, version: str, reason: str) -> None:
         """A release that went in by itself and was rolled back stays by hand, whatever was said before or is shown later."""
@@ -204,7 +228,7 @@ class Judge:
             files += ((label, "\n".join(line for line, _version in warnings)),)
         vetoes = []
         used = notes.named(text, terms, app.inventory_match)
-        if used:
+        if used and not app.ask_named:
             vetoes.append(f"They name {', '.join(used)}, which this setup uses.")
         for line, version in warnings:
             if current[:len(version)] < version <= target.version[:len(version)]:
@@ -213,7 +237,7 @@ class Judge:
         configured = notes.named(text, notes.compose_terms(compose), "{}")
         if configured:
             vetoes.append(f"They name {', '.join(configured)}, set in its compose file.")
-        for sentence in notes.undone(text)[:1]:
+        for sentence in notes.undone(text, terms, app.inventory_match)[:1]:
             vetoes.append(f"The notes say a change can't be undone: “{sentence}”.")
         if CUT in text:
             vetoes.append(CUT_PAGE)
@@ -224,7 +248,8 @@ class Judge:
         moved = [f"{name} {ref} → {images[name]}" if images[name] != ref else f"{name} {ref}, the same tag, already pulled" for name, ref in _running(self.docker, images).items()]
         version = ".".join(str(part) for part in target.version)
         running = ".".join(str(part) for part in current)
-        return Question(app.title, running, version, "; ".join(moved), compose, listing, files, text, app.rollback_files), vetoes
+        named = tuple(used) if app.ask_named else ()
+        return Question(app.title, running, version, "; ".join(moved), compose, listing, files, text, app.rollback_files, named), vetoes
 
     def _notes(self, app: App, releases: list[Release], current: tuple[int, ...], target: Release, words: set[str]) -> str:
         parts, pages = [], []

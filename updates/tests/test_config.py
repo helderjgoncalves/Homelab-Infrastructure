@@ -306,10 +306,16 @@ class AutoConfigTests(unittest.TestCase):
             (app + 'policy = "semver"\nrollback = true\nauto = "on"\nbreaking_marker = "(breaking-change)"\n', "breaking_marker is for floating apps"),
             (app + 'policy = "floating"\nauto = "on"\nbreaking_marker = "(b)"\nbreaking_names = "[{} docs]"\n', "needs breaking_marker and inventory_file"),
             (app + 'policy = "floating"\nauto = "on"\nbreaking_marker = "(b)"\ninventory_file = "/a"\ninventory_key = "k"\nbreaking_names = "docs"\n', "breaking_names must hold {} once"),
+            (app + 'policy = "floating"\nask_named = "shadow"\n', "apps.x.ask_named needs auto"),
+            (app + 'policy = "floating"\nauto = "on"\nask_named = "shadow"\n', "ask_named must be shadow or on, and needs inventory_file"),
+            (app + 'policy = "floating"\nauto = "on"\ninventory_file = "/a"\ninventory_key = "k"\nask_named = "yes"\n', "ask_named must be shadow or on"),
         ]
         for text, message in cases:
             with self.subTest(message=message):
                 self.rejects(text, message)
+
+    def test_home_assistant_asks_about_what_its_notes_name_in_shadow(self):
+        self.assertEqual({key: app.ask_named for key, app in APPS.items() if app.ask_named}, {"homeassistant": "shadow"})
 
     def test_immich_and_home_assistant_wait(self):
         self.assertEqual({key: app.wait_days for key, app in APPS.items() if app.wait_days}, {"immich": 7, "homeassistant": 3})

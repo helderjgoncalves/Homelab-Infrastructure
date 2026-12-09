@@ -73,6 +73,9 @@
 #                    inventory_match is how the notes name it, "{}" for the bare name
 #   inventory_extra  with inventory_file: more { file, key } read the same way, for
 #                    what inventory_file does not list
+#   ask_named        with inventory_file: "shadow" or "on". Notes naming something in the
+#                    inventory are asked about, with those named, instead of held.
+#                    "shadow" shows Workers AI's "auto" in the mail, installing nothing
 #   context_files    with auto: files in the first container shown with the notes.
 #                    Never one with secrets: they go to Workers AI. One cut at
 #                    40,000 characters stays by hand
@@ -187,6 +190,9 @@ inventory_key = "domain"
 inventory_match = "/integrations/{}/"
 # The entity platforms add what YAML sets up, which has no config entry: template, group, utility_meter, input_*.
 inventory_extra = [{ file = "/config/.storage/core.entity_registry", key = "platform" }]
+# Breaking changes almost always link an integration set up here, so notes that do are asked about, with those named,
+# rather than held unasked. Shadow for now: what Workers AI says goes in the mail and the Homer box, nothing is installed.
+ask_named = "shadow"
 # The dashboards name the cards and entities a renamed one breaks; the manifest is the one custom integration's version.
 context_files = [
   "/config/configuration.yaml",

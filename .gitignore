@@ -320,8 +320,9 @@ container-station-data/
 # Zigbee2MQTT broker password (hashed)
 zigbee2mqtt/mosquitto/config/passwd
 
-# Nightly update bookkeeping
+# Nightly update bookkeeping, and the Updates box it writes for Homer
 updates/state/
+homer/assets/updates.json
 
 # media-automation power.sh log
 media-automation/state/

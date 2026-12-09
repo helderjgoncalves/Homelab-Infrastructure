@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from updater import auto
+from updater import board
 from updater import composefile
 from updater import config
 from updater import mail
@@ -189,6 +190,11 @@ class StateTests(unittest.TestCase):
         }
         for name, value in paths.items():
             patcher = mock.patch.object(update, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for name, value in (("BOARD", self.dir / "homer" / "updates.json"), ("PENDING", state / "board-pending.tsv"),
+                            ("RECENT", state / "board-recent.tsv")):
+            patcher = mock.patch.object(board, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
         self.letters = []

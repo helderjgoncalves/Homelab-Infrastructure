@@ -25,7 +25,7 @@ AUTO = ("off", "shadow", "on")
 # Only for apps with auto: what Workers AI is shown besides the release notes.
 AUTO_FIELDS = (
     "inventory_file", "inventory_key", "inventory_match", "inventory_extra", "context_files", "deprecations_files",
-    "deprecations_match", "linked_notes", "breaking_marker", "breaking_names",
+    "deprecations_match", "linked_notes", "breaking_marker", "breaking_names", "ask_named",
 )
 FIELDS = {
     "title", "policy", "containers", "members", "releases", "tag_prefix", "pin_minor", "rollback", "rollback_files",
@@ -82,6 +82,9 @@ class App:
     # it whose <ApiKey> that page needs. An error it did not list before an update rolls the update back.
     health_url: str = ""
     health_key: str = ""
+    # Notes that name something in the inventory hold a release unasked. "shadow" asks Workers AI about them instead, telling it
+    # which ones, and shows its "auto" as what it would have done; "on" lets that "auto" go in.
+    ask_named: str = ""
 
     @property
     def main(self) -> str:
@@ -258,11 +261,14 @@ def _app(file: str, key: str, table) -> App:
         raise ConfigError(f"{where}.health_url is for floating apps")
     if health_key and not (health_url and _absolute(health_key)):
         raise ConfigError(f"{where}.health_key must be an absolute path in the container, and needs health_url")
+    ask_named = table.get("ask_named", "")
+    if "ask_named" in table and (ask_named not in ("shadow", "on") or not inventory_file):
+        raise ConfigError(f"{where}.ask_named must be shadow or on, and needs inventory_file")
     return App(
         key, title, policy, containers, members, releases, _text(where, table, "tag_prefix"),
         image, version_file, tuple(command), pin_minor, rollback, rollback_files, hold_major, wait_days, critical,
         auto, inventory_file, inventory_key, inventory_match, inventory_extra, context_files, deprecations_files,
-        deprecations_match, linked_notes, breaking_marker, breaking_names, variant, health_url, health_key,
+        deprecations_match, linked_notes, breaking_marker, breaking_names, variant, health_url, health_key, ask_named,
     )
 
 

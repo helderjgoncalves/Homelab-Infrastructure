@@ -281,6 +281,32 @@ class OutsideAutoTests(AutoCase):
         self.assertEqual(self.asked, [])
         self.assertEqual(outcome.notices[0].reasons, ("Said before.",))
 
+    def test_a_release_held_for_breaking_changes_holds_the_later_ones_unasked(self):
+        held = Verdict("manual", ("The dashboard flag is gone.",), ("Rename the flag.",), held=HELD_AI)
+        outcome = self.collect(known={("traefik", "4.0.0"): held})
+        notice = outcome.notices[0]
+        self.assertEqual(self.asked, [])
+        self.assertEqual((notice.available, notice.verdict, notice.held), ("4.0.1", "manual", HELD_AI))
+        self.assertEqual(notice.reasons, (auto.CARRIED.format(version="4.0.0"), "The dashboard flag is gone."))
+        self.assertEqual(notice.actions, ("Rename the flag.",))
+        self.assertEqual((outcome.bumps, self.path.read_text()), ([], TRAEFIK_COMPOSE))
+
+    def test_a_later_release_held_this_way_overrides_what_was_said_about_it(self):
+        known = {("traefik", "4.0.0"): Verdict("manual", ("Breaks.",), held=HELD_BREAKING), ("traefik", "4.0.1"): Verdict("auto", ("Only fixes.",))}
+        notice = self.collect(known=known, morning=False).notices[0]
+        self.assertEqual((notice.verdict, notice.held, notice.reasons[0]), ("manual", HELD_BREAKING, auto.CARRIED.format(version="4.0.0")))
+
+    def test_a_release_held_for_another_reason_does_not_hold_the_later_ones(self):
+        self.collect(known={("traefik", "4.0.0"): Verdict("manual", ("There are no release notes for 4.0.0.",))})
+        self.assertEqual(len(self.asked), 1)
+
+    def test_a_held_release_installed_by_hand_no_longer_holds(self):
+        judge = auto.Judge(self.docker, {}, {("traefik", "4.0.0"): Verdict("manual", ("Breaks.",), held=HELD_AI)})
+        self.assertIsNotNone(judge.carried("traefik", (3, 6, 2), (4, 0, 1)))
+        self.assertIsNone(judge.carried("traefik", (4, 0, 0), (4, 0, 1)))
+        self.assertIsNone(judge.carried("traefik", (3, 6, 2), (4, 0, 0)))
+        self.assertIsNone(judge.carried("homer", (3, 6, 2), (4, 0, 1)))
+
     def test_notes_that_may_miss_releases_are_manual_unasked(self):
         self.releases = self.releases[1:]
         notice = self.collect().notices[0]
@@ -390,7 +416,7 @@ class HomeAssistantAutoTests(AutoCase):
         self.docker.paths[("homeassistant", "/config/automations.yaml")] = b"- triggers:\n  - trigger: sun\n"
         self.docker.paths[("homeassistant", "/config/scripts.yaml")] = b""
         self.releases = [noted("2026.11.3", 40), noted("2026.12.0", 9, f"Read the [release notes]({self.BLOG})."), noted("2026.12.1", 2)]
-        self.app = replace(APPS["homeassistant"], auto="on", rollback_files=(), wait_days=0)
+        self.app = replace(APPS["homeassistant"], auto="on", rollback_files=(), wait_days=0, ask_named="")
         self.config = replace(CONFIG, apps={**APPS, "homeassistant": self.app})
 
     def collect(self, page: str) -> Outcome:
@@ -400,6 +426,54 @@ class HomeAssistantAutoTests(AutoCase):
                 mock.patch.object(notes, "fetch_page", return_value=page) as self.fetched:
             jobs.collect_outside(self.docker, self.config, set(self.docker.boxes), outcome.notices, None, judge, jobs.Morning(self.docker, self.config, False, outcome))
         return outcome
+
+    def test_a_known_break_shows_while_the_next_release_waits_its_days(self):
+        self.app = replace(self.app, wait_days=30)
+        self.config = replace(CONFIG, apps={**APPS, "homeassistant": self.app})
+        held = Verdict("manual", ("They name zha, which this setup uses.",), held=HELD_BREAKING)
+        outcome = Outcome()
+        judge = self.judge(self.docker, {("homeassistant", "2026.12.0"): held})
+        with mock.patch.object(jobs, "github_releases", return_value=self.releases):
+            jobs.collect_outside(self.docker, self.config, set(self.docker.boxes), outcome.notices, None, judge, jobs.Morning(self.docker, self.config, False, outcome))
+        notice = outcome.notices[0]
+        self.assertEqual((notice.available, notice.verdict, notice.by_hand, notice.held), ("2026.12.1", "manual", True, HELD_BREAKING))
+        self.assertEqual(notice.reasons[0], auto.CARRIED.format(version="2026.12.0"))
+        self.assertEqual(self.asked, [])
+
+    MQTT = "## Backward-incompatible changes {#bic}\n**MQTT**\nThe broker option moved (/integrations/mqtt/)"
+
+    def test_ask_named_shadow_asks_and_shows_what_it_would_do(self):
+        self.app = replace(self.app, ask_named="shadow")
+        self.config = replace(CONFIG, apps={**APPS, "homeassistant": self.app})
+        outcome = self.collect(self.MQTT)
+        self.assertEqual(len(self.asked), 1)
+        self.assertEqual(self.asked[0].named, ("mqtt",))
+        self.assertIn("The notes name mqtt, which this setup uses. For each, say whether its change touches this setup",
+                      verdict.messages(self.asked[0])[1]["content"])
+        notice = outcome.notices[0]
+        self.assertEqual((notice.verdict, notice.by_hand, notice.reasons), ("shadow", True, ("Only fixes.",)))
+        self.assertEqual(outcome.bumps, [])
+        self.assertEqual(self.journal()[0]["decision"]["decision"], "shadow")
+
+    def test_ask_named_shadow_keeps_a_manual_answer(self):
+        self.app = replace(self.app, ask_named="shadow")
+        self.config = replace(CONFIG, apps={**APPS, "homeassistant": self.app})
+        self.answer = Verdict("manual", ("The broker option moved, and “broker” is set in configuration.yaml.",))
+        self.assertEqual(self.collect(self.MQTT).notices[0].verdict, "manual")
+
+    def test_ask_named_on_lets_the_answer_go_in(self):
+        self.app = replace(self.app, ask_named="on")
+        self.config = replace(CONFIG, apps={**APPS, "homeassistant": self.app})
+        outcome = self.collect(self.MQTT)
+        self.assertEqual(len(self.asked), 1)
+        self.assertEqual([(bump.before, bump.after) for bump in outcome.bumps], [("2026.11.3", "2026.12.1")])
+
+    def test_ask_named_still_holds_for_the_other_checks(self):
+        self.app = replace(self.app, ask_named="shadow")
+        self.config = replace(CONFIG, apps={**APPS, "homeassistant": self.app})
+        outcome = self.collect(self.MQTT + "\nThe database migration can't be undone.")
+        self.assertEqual(self.asked, [])
+        self.assertEqual(outcome.notices[0].verdict, "manual")
 
     def test_a_breaking_change_in_an_integration_set_up_stays_by_hand(self):
         outcome = self.collect("## Backward-incompatible changes {#bic}\n**MQTT**\nThe broker option moved (/integrations/mqtt/)")
