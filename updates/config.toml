@@ -230,7 +230,7 @@ rollback_files = [
 title = "OpenCloud"
 policy = "report"
 containers = ["opencloud-opencloud-1"]
-members = ["opencloud-collabora-1", "opencloud-yjs-1"]
+members = ["opencloud-collabora-1", "opencloud-thumbnails-1", "opencloud-yjs-1"]
 releases = "github:opencloud-eu/opencloud"
 
 [apps.mosquitto]
