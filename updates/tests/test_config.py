@@ -161,12 +161,17 @@ containers = ["dockge"]
         loaded = self.load(self.BASE)
         self.assertEqual(list(loaded.apps), ["traefik", "dockge"])
         self.assertEqual(loaded.apps["traefik"].main, "traefik")
+        self.assertTrue(loaded.push_updates)
+
+    def test_only_what_needs_a_hand_is_pushed_here(self):
+        self.assertFalse(CONFIG.push_updates)
 
     def test_mistakes_stop_the_run(self):
         app = '\n[apps.x]\ntitle = "X"\n'
         cases = [
             ("compose_container = ", "config.toml:"),
             ("colour = 1\n" + self.BASE, "unknown setting colour"),
+            ('push_updates = "no"\n' + self.BASE, "push_updates must be true or false"),
             (self.BASE.replace('compose_container = "dockge"', ""), "compose_container"),
             ('compose_container = "dockge"\n', "no [apps.<key>] tables"),
             (self.BASE + app + 'policy = "floating"\ncontainers = ["x"]\npolicey = 1\n', "apps.x: unknown field policey"),

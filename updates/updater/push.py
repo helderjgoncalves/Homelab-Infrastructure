@@ -1,4 +1,5 @@
-"""Phone pushes to ntfy: each update that held, and each release to install by hand. The weekly mail still lists both."""
+"""Phone pushes to ntfy: each release to install by hand, and each update that held unless push_updates is off. The weekly mail
+still lists both."""
 
 from __future__ import annotations
 

@@ -3,6 +3,9 @@
 #
 # compose_container  runs `docker compose` for every stack. Its app is updated
 #                    last, from a one-shot container.
+# push_updates       true (the default) pushes each update that went in to ntfy;
+#                    false pushes only the releases to install by hand. The mail
+#                    and the Updates box in Homer list both either way.
 #
 # [apps.<key>]       one row in the mail. <key> names its icon, icons/<key>.png,
 #                    and its lines in state/: a renamed key mails its pending
@@ -102,6 +105,8 @@
 # container, so an override file is never dropped.
 
 compose_container = "dockge"
+# Only what needs a hand reaches the phone; what went in by itself is in the Sunday mail and Homer.
+push_updates = false
 
 [apps.immich]
 title = "Immich"

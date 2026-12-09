@@ -95,6 +95,7 @@ class App:
 class Config:
     compose_container: str
     apps: dict[str, App]
+    push_updates: bool = True
 
     @property
     def titles(self) -> dict[str, str]:
@@ -106,12 +107,15 @@ def load(path: Path = PATH) -> Config:
         raw = tomllib.loads(path.read_text())
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         raise ConfigError(f"{path.name}: {exc}") from exc
-    unknown = set(raw) - {"compose_container", "apps"}
+    unknown = set(raw) - {"compose_container", "push_updates", "apps"}
     if unknown:
         raise ConfigError(f"{path.name}: unknown setting {sorted(unknown)[0]}")
     runner = raw.get("compose_container")
     if not isinstance(runner, str) or not runner:
         raise ConfigError(f"{path.name}: compose_container must name the container that runs Compose")
+    push_updates = raw.get("push_updates", True)
+    if not isinstance(push_updates, bool):
+        raise ConfigError(f"{path.name}: push_updates must be true or false")
     tables = raw.get("apps")
     if not isinstance(tables, dict) or not tables:
         raise ConfigError(f"{path.name}: no [apps.<key>] tables")
@@ -130,7 +134,7 @@ def load(path: Path = PATH) -> Config:
             raise ConfigError(f"{path.name}: apps.{app.key}: {runner} runs Compose, so its app is floating and has only that container")
         if runner in app.containers and app.rollback_files:
             raise ConfigError(f"{path.name}: apps.{app.key}: {runner} runs Compose, so it can't be stopped to save rollback_files")
-    return Config(runner, apps)
+    return Config(runner, apps, push_updates)
 
 
 def _app(file: str, key: str, table) -> App:

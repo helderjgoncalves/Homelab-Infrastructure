@@ -351,6 +351,12 @@ class PushTests(MainCase):
         patcher = mock.patch.dict(os.environ, {"UPDATE_TODAY": "2026-11-16", "UPDATE_WDAY": "1"})
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.push_updates(True)
+
+    def push_updates(self, on: bool) -> None:
+        patcher = mock.patch.object(update, "load_config", return_value=replace(CONFIG, push_updates=on))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def env(self, text: str) -> None:
         (self.dir / ".env").write_text(text)
@@ -361,6 +367,15 @@ class PushTests(MainCase):
         self.assertEqual(self.pushes, [(bump, "secret-topic", "https://ntfy.sh") for bump in self.BUMPS])
         self.assertEqual([kept.key for kept in update._load_bumps()], ["traefik", "mosquitto"])
         self.assertEqual(self.letters, [])
+
+    def test_with_push_updates_off_only_a_release_to_install_by_hand_is_pushed(self):
+        self.env("NTFY_TOPIC=t\n")
+        self.push_updates(False)
+        radarr = Notice("radarr", "6.4.4.10685", "7.0.3.10918", "https://github.com/Radarr/Radarr/releases", True, "manual")
+        self.outcome.notices.append(radarr)
+        update.main([])
+        self.assertEqual([item for item, _topic, _server in self.pushes], [radarr])
+        self.assertEqual([kept.key for kept in update._load_bumps()], ["traefik", "mosquitto"])
 
     def test_another_server_can_be_set(self):
         self.env("NTFY_TOPIC=t\nNTFY_URL=https://ntfy.example.com/\n")

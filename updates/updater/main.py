@@ -3,8 +3,8 @@
 The stacks directory is the parent of updates/. Nothing here is pinned to a
 machine path.
 
-  updates/update.sh                update at 10:57, push each update and each new release to install by hand
-                                   to ntfy, mail an error, hold the rest
+  updates/update.sh                update at 10:57, push each new release to install by hand (and each
+                                   update, with push_updates) to ntfy, mail an error, hold the rest
   updates/update.sh --digest       Sunday noon mail, then prune unused images; no updates
   updates/update.sh --dry-run      decide only
   updates/update.sh --check        confirm the compose container can run compose, and say what each
@@ -125,7 +125,8 @@ def main(argv: list[str]) -> int:
             outcome.issues.extend(_keep_verdicts(judge))
             outcome.issues.extend(_unchecked_issues(outcome.unchecked, _clock()[1]))
             outcome.issues.extend(_prune_error())
-        _push(outcome.bumps, dry)
+        if config.push_updates:
+            _push(outcome.bumps, dry)
         _push_releases(outcome.notices, dry)
         _board(docker, config, outcome.notices, outcome.bumps, dry)
         return _send_report(outcome.notices, outcome.bumps, outcome.issues, dry)

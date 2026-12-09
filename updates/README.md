@@ -21,7 +21,7 @@ flowchart LR
   py --> resend["Resend mail"]
 ```
 
-Each morning the run reads `config.toml`, checks what is running against the releases, and moves each app as its policy says, one app at a time. What it did is pushed to ntfy that morning and mailed on Sunday; what needs a hand is pushed once and mailed. `update.sh` then tells Uptime Kuma whether the run went through.
+Each morning the run reads `config.toml`, checks what is running against the releases, and moves each app as its policy says, one app at a time. What it did is mailed on Sunday, and pushed to ntfy that morning if `push_updates` is on; what needs a hand is pushed once and mailed. `update.sh` then tells Uptime Kuma whether the run went through.
 
 ## Policies
 
@@ -70,7 +70,7 @@ The stacks directory is the parent of this folder. Nothing in the Python is pinn
 | `updater/composefile.py` | A compose file's image line changed with nothing else touched. |
 | `updater/releases.py` | Version rules, GitHub, Docker Hub, QTS Live Update, and the Plex and Tailscale QNAP packages with their checksum. |
 | `updater/mail.py` | The card mail. |
-| `updater/push.py` | The ntfy push for each update and each release to install by hand. |
+| `updater/push.py` | The ntfy push for each release to install by hand, and for each update with `push_updates`. |
 | `updater/board.py` | The Updates box at the top of Homer, `homer/assets/updates.json`. |
 | `updater/runtime.py` | Docker over the socket, API 1.41 or the daemon's minimum if that is newer. Compose runs inside the compose container, with the files from the container labels. |
 | `tests/` | One file per module above, and `support.py` with the fake Docker and the shared fixtures. No Docker. |
