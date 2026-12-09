@@ -210,10 +210,23 @@ containers = ["dockge"]
             (self.BASE + app + 'policy = "semver"\ncontainers = ["x"]\nreleases = "github:a/b"\nhold_major = true\n', "hold_major is for floating apps"),
             (self.BASE + app + 'policy = "floating"\ncontainers = ["x"]\nreleases = "github:a/b"\nvariant = "-alpine"\n', "for hub: releases"),
             (self.BASE + app + 'policy = "floating"\ncontainers = ["x"]\nreleases = "hub:a/b"\nvariant = "alpine"\n', "a tag suffix such as -alpine"),
+            (self.BASE + app + 'policy = "floating"\ncontainers = ["x"]\nhealth_url = "http://radarr:7878/api/v3/health"\n', "health_url must be an http://127.0.0.1"),
+            (self.BASE + app + 'policy = "floating"\ncontainers = ["x"]\nhealth_url = "http://127.0.0.1:7878/$(id)"\n', "health_url must be an http://127.0.0.1"),
+            (self.BASE + app + 'policy = "semver"\ncontainers = ["x"]\nreleases = "github:a/b"\nhealth_url = "http://127.0.0.1:1/h"\n', "health_url is for floating apps"),
+            (self.BASE + app + 'policy = "floating"\ncontainers = ["x"]\nhealth_key = "/config/config.xml"\n', "needs health_url"),
+            (self.BASE + app + 'policy = "floating"\ncontainers = ["x"]\nhealth_url = "http://localhost:1/h"\nhealth_key = "config.xml"\n', "health_key must be an absolute path"),
         ]
         for text, message in cases:
             with self.subTest(message=message):
                 self.rejects(text, message)
+
+    def test_the_arrs_compare_their_health_page(self):
+        self.assertEqual({key: (app.health_url, app.health_key) for key, app in APPS.items() if app.health_url}, {
+            "radarr": ("http://127.0.0.1:7878/api/v3/health", "/config/config.xml"),
+            "sonarr": ("http://127.0.0.1:8989/api/v3/health", "/config/config.xml"),
+            "prowlarr": ("http://127.0.0.1:9696/api/v1/health", "/config/config.xml"),
+        })
+        self.assertEqual(self.load(self.BASE.replace('containers = ["traefik"]', 'containers = ["traefik"]\nhealth_url = "http://localhost:8080/ping"')).apps["traefik"].health_key, "")
 
     def test_a_broken_config_is_mailed_and_fails_the_run(self):
         main = test_main.MainTests("test_only_the_weekly_run_prunes")

@@ -52,6 +52,10 @@ SECRET_VALUE = re.compile(r'^([ \t]*(?:- )?"?[\w-]*(?:webhook_id|token|password|
 BLOCK = re.compile(r"[|>][-+0-9]*[ \t]*(?:#.*)?$")
 # Mornings a release with no answer waits, unpushed, before it goes out as one to install by hand.
 RETRY_DAYS = 3
+# Words an answer quotes, as the prompt asks it to quote the note line behind a reason. Shorter ones are names, not lines.
+QUOTED = re.compile(r"[\"“”]([^\"“”]{8,300})[\"“”]")
+ELLIPSIS = re.compile(r"\.\.\.|…")
+MISQUOTED = "Workers AI quoted words the notes it was shown don't have (“{quote}”), so its reasons can't be checked."
 
 
 def fingerprint(text: str) -> str:
@@ -134,6 +138,9 @@ class Judge:
                 return self._failed(key)
             entry.update(answer=answer.said, said=_plain(answer))
             found = combine(replace(answer, held=HELD_AI), vetoes)
+            wrong = misquoted(answer, messages(question)[1]["content"])
+            if wrong and found.auto:
+                found = Verdict("manual", (MISQUOTED.format(quote=wrong[0]), *answer.reasons)[:5], answer.actions)
         self._keep(key, found, shown)
         self._journal({**entry, "decision": _plain(found)})
         log(f"{app.key} {version}: {found.decision}. {' '.join(found.reasons)}")
@@ -183,8 +190,8 @@ class Judge:
             log(f"the Workers AI journal could not be written: {exc}")
 
     def question(self, app: App, info: Container, stack: Stack, current: tuple[int, ...], target: Release, releases: list[Release], images: dict[str, str]) -> tuple[Question, list[str]]:
-        text = self._notes(app, releases, current, target)
         compose = compose_text(stack, set(images) | {info.name}, self.docker, app)
+        text = self._notes(app, releases, current, target, notes.setup_words(compose))
         terms = inventory(self.docker, app, info)
         listing = ""
         if app.inventory_file:
@@ -219,10 +226,10 @@ class Judge:
         running = ".".join(str(part) for part in current)
         return Question(app.title, running, version, "; ".join(moved), compose, listing, files, text, app.rollback_files), vetoes
 
-    def _notes(self, app: App, releases: list[Release], current: tuple[int, ...], target: Release) -> str:
+    def _notes(self, app: App, releases: list[Release], current: tuple[int, ...], target: Release, words: set[str]) -> str:
         parts, pages = [], []
         for release in notes.between(releases, current, target.version):
-            text = notes.relevant(release.notes) or "(no notes)"
+            text = notes.relevant(release.notes, words) or "(no notes)"
             # A beta links the page of whatever is in beta now, not the page of this release.
             if app.linked_notes and not release.prerelease:
                 for url in notes.links(release.notes):
@@ -233,7 +240,7 @@ class Judge:
                         continue
                     pages.append(url)
                     try:
-                        page = notes.relevant(notes.fetch_page(url)) or "(nothing about breaking changes)"
+                        page = notes.relevant(notes.fetch_page(url), words) or "(nothing about breaking changes)"
                         if len(page) > MAX_PAGE:
                             page = f"{page[:MAX_PAGE]}\n{CUT}"
                     except urllib.error.HTTPError as exc:
@@ -327,6 +334,23 @@ def combine(answer: Verdict, vetoes: list[str]) -> Verdict:
     if answer.auto and not vetoes:
         return answer
     return Verdict("manual", (*vetoes, *answer.reasons)[:5], answer.actions, held=HELD_BREAKING if vetoes else answer.held)
+
+
+def misquoted(answer: Verdict, shown: str) -> list[str]:
+    """The quotes in an answer's reasons and steps that the message it was sent does not have, each piece of a quote cut with
+    an ellipsis on its own. Case, spacing, Markdown emphasis and the ends' punctuation don't count."""
+    haystack = _comparable(shown)
+    wrong = []
+    for text in (*answer.reasons, *answer.actions):
+        for quote in QUOTED.findall(text):
+            pieces = [_comparable(piece).strip(" .,;:!?") for piece in ELLIPSIS.split(quote)]
+            if any(len(piece) >= 8 and piece not in haystack for piece in pieces):
+                wrong.append(" ".join(quote.split()))
+    return wrong
+
+
+def _comparable(text: str) -> str:
+    return " ".join(text.replace("’", "'").replace("‘", "'").replace("*", "").replace("`", "").lower().split())
 
 
 def line_since(releases: list[Release], current: tuple[int, ...], version: tuple[int, ...], size: int) -> datetime | None:

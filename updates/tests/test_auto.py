@@ -170,6 +170,24 @@ class OutsideAutoTests(AutoCase):
         self.assertEqual(self.path.read_text(), TRAEFIK_COMPOSE)
         self.assertEqual(outcome.notices, [Notice("traefik", "3.6.2", "4.0.1", TRAEFIK_URL, True, "manual", ("The dashboard moved.",), ("Rename the dashboard flag.",), held=HELD_AI)])
 
+    def test_a_reason_quoting_words_the_notes_do_not_have_keeps_it_by_hand(self):
+        self.answer = Verdict("auto", ('The notes say "new settings keep their defaults", so nothing changes.',))
+        outcome = self.collect()
+        self.assertEqual(self.path.read_text(), TRAEFIK_COMPOSE)
+        notice = outcome.notices[0]
+        self.assertEqual((notice.verdict, notice.held), ("manual", ""))
+        self.assertEqual(notice.reasons, (
+            "Workers AI quoted words the notes it was shown don't have (“new settings keep their defaults”), so its reasons can't be checked.",
+            'The notes say "new settings keep their defaults", so nothing changes.',
+        ))
+        self.assertEqual(self.journal()[0]["decision"]["decision"], "manual")
+
+    def test_a_reason_quoting_the_notes_goes_in(self):
+        self.answer = Verdict("auto", ("“Faster   ROUTING.” and “- Fix a …crash” touch nothing set up.", 'It is "traefik".'))
+        outcome = self.collect()
+        self.assertEqual(self.docker.boxes["traefik"].image_id, "new")
+        self.assertEqual(outcome.notices, [])
+
     def test_a_flag_the_compose_file_sets_vetoes_an_auto(self):
         self.releases[1] = noted("v4.0.0", 10, "## Breaking changes\n- `--api.dashboard` is removed.")
         outcome = self.collect()
@@ -744,6 +762,23 @@ class HoldMajorAutoTests(AutoCase):
         self.assertEqual((options["entrypoint"], options["user"], options["volumes_from"]), (["rm"], "0:0", ["radarr"]))
         self.assertEqual(outcome.rejected, [("radarr", "new")])
         self.assertEqual(self.judged.known[("radarr", "7.0.3.10918")].decision, "manual")
+
+    def test_a_new_error_on_its_health_page_gets_its_files_back_and_stays_by_hand(self):
+        self.docker.outputs[("radarr", "old")] = "[]"
+        self.docker.outputs[("radarr", "new")] = '[{"source": "IndexerCheck", "type": "error", "message": "No indexers available"}]'
+
+        def migrate(stack, *args):
+            original(stack, *args)
+            if args[:2] == ("up", "-d") and self.docker.boxes["radarr"].image_id == "new":
+                self.docker.archives[("radarr", self.DB)] = b"v7 db"
+
+        original, self.docker.compose = self.docker.compose, migrate
+        with mock.patch.object(jobs, "HEALTH_PAUSE", 0):
+            outcome = self.update()
+        self.assertEqual((self.docker.boxes["radarr"].image_id, self.docker.archives[("radarr", self.DB)]), ("old", b"v6 db"))
+        self.assertIn("Radarr 7.0.3.10918 started, but its health page found a problem. It lists IndexerCheck: No indexers available.", outcome.issues[0].detail)
+        self.assertEqual(self.judged.known[("radarr", "7.0.3.10918")].decision, "manual")
+        self.assertEqual(outcome.bumps, [])
 
     def test_a_stop_signal_midway_puts_the_previous_version_back(self):
         calls = []

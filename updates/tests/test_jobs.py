@@ -236,6 +236,94 @@ class RollbackTests(unittest.TestCase):
         self.assertEqual(outcome.issues, [])
 
 
+class HealthPageTests(unittest.TestCase):
+    """An *arr's own health page, compared before and after an image moves."""
+
+    IMAGE = "lscr.io/linuxserver/radarr:latest"
+    QBIT = '{"source": "DownloadClientCheck", "type": "error", "message": "Unable to communicate with qBittorrent."}'
+    INDEXER = '{"source": "IndexerStatusCheck", "type": "error", "message": "Indexers unavailable due to failures:  Knaben"}'
+    WARNING = '{"source": "IndexerRssCheck", "type": "warning", "message": "No indexers with RSS sync."}'
+
+    def setUp(self):
+        self.docker = FakeDocker(
+            {"radarr": Box(self.IMAGE, "old", "media-automation", "radarr")},
+            {self.IMAGE: "new"},
+            {"old": "7.0.3.10918-ls329", "new": "7.0.3.10918-ls330"},
+        )
+        self.commands = []
+        original = self.docker.exec
+
+        def exec(name, cmd):
+            self.commands.append((name, cmd))
+            return original(name, cmd)
+
+        self.docker.exec = exec
+        patcher = mock.patch.object(jobs, "HEALTH_PAUSE", 0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def page(self, image: str, *items: str) -> None:
+        self.docker.outputs[("radarr", image)] = f"[{', '.join(items)}]"
+
+    def update(self) -> Outcome:
+        outcome = Outcome()
+        bump(self.docker, "radarr", outcome)
+        return outcome
+
+    def test_a_new_error_rolls_the_image_back(self):
+        self.page("old", self.QBIT)
+        self.page("new", self.QBIT, self.INDEXER)
+        outcome = self.update()
+        self.assertEqual(self.docker.boxes["radarr"].image_id, "old")
+        self.assertEqual(outcome.rejected, [("radarr", "new")])
+        self.assertEqual(outcome.issues[0].detail, "The new image started, but its health page found a problem. It lists IndexerStatusCheck: "
+                                                   "Indexers unavailable due to failures: Knaben. It did not before. The previous image was restored.")
+        self.assertEqual(len(self.commands), 1 + jobs.HEALTH_TRIES)
+
+    def test_an_error_from_before_and_a_new_warning_are_not_the_update_s(self):
+        self.page("old", self.QBIT)
+        self.page("new", self.QBIT, self.WARNING)
+        outcome = self.update()
+        self.assertEqual(self.docker.boxes["radarr"].image_id, "new")
+        self.assertEqual((outcome.issues, [bump.key for bump in outcome.bumps]), ([], ["radarr"]))
+        self.assertEqual(len(self.commands), 2)
+
+    def test_a_page_that_stops_answering_rolls_it_back(self):
+        self.page("old")
+        outcome = self.update()
+        self.assertEqual(self.docker.boxes["radarr"].image_id, "old")
+        self.assertIn("its health page found a problem. It did not answer after the update.", outcome.issues[0].detail)
+
+    def test_a_page_that_could_not_be_read_before_is_not_compared(self):
+        self.page("new", self.INDEXER)
+        outcome = self.update()
+        self.assertEqual(self.docker.boxes["radarr"].image_id, "new")
+        self.assertEqual(outcome.issues, [])
+        self.assertEqual(len(self.commands), 1)
+
+    def test_the_key_is_read_in_the_container(self):
+        self.page("old")
+        self.page("new")
+        self.update()
+        name, cmd = self.commands[0]
+        self.assertEqual((name, cmd[:2], cmd[3:]), ("radarr", ["sh", "-c"], ["sh", "/config/config.xml", "http://127.0.0.1:7878/api/v3/health"]))
+        self.assertIn("<ApiKey>", cmd[2])
+        app = replace(APPS["radarr"], health_key="")
+        self.assertEqual(jobs.health_errors(self.docker, app), {})
+        self.assertEqual(self.commands[-1][1], ["curl", "-fsS", "-m", "10", "http://127.0.0.1:7878/api/v3/health"])
+
+    def test_a_page_that_is_not_a_list_is_unread(self):
+        for output in ("<html>login</html>", '{"error": "unauthorized"}', "[{broken"):
+            self.docker.outputs[("radarr", "old")] = output
+            with self.subTest(output=output):
+                self.assertIsNone(jobs.health_errors(self.docker, APPS["radarr"]))
+        self.assertEqual(jobs.health_errors(FakeDocker({"radarr": Box(self.IMAGE, "x", "m", "radarr")}), APPS["radarr"]), None)
+
+    def test_apply_update_says_what_the_health_page_found(self):
+        detail, back = apply_update(lambda: None, lambda: True, "Radarr 7.1.0", lambda: "It lists X: y. It did not before.")
+        self.assertEqual((detail, back), ("Radarr 7.1.0 started, but its health page found a problem. It lists X: y. It did not before. The previous image was restored.", True))
+
+
 class ImmichTests(unittest.TestCase):
     SERVER = "ghcr.io/immich-app/immich-server"
     LEARNING = "ghcr.io/immich-app/immich-machine-learning"

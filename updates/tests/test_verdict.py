@@ -137,6 +137,20 @@ class ShownTextTests(unittest.TestCase):
         auto.Judge(FakeDocker({}), {}, {}, today=date(2026, 11, 27), journal=folder)._journal({"app": "x"})
         self.assertEqual(sorted(path.stem for path in folder.glob("*.jsonl")), ["2025-11", "2026-10", "2026-11"])
 
+    def test_quotes_are_checked_against_what_was_sent(self):
+        self.assertIn("quotes that line's words in double quotes", verdict.SYSTEM)
+        shown = "<notes>\n* **Fixed:** Don’t log the Postgres   password during database migration\n* `RADARR__AUTH__METHOD` is kept\n</notes>"
+        for reason, wrong in (
+            ("“Don't log the Postgres password” is a fix.", []),
+            ('"fixed: don\'t log the postgres ... database migration" is a fix.', []),
+            ("“RADARR__AUTH__METHOD is kept”, so Forms login stays.", []),
+            ('"The migration cannot be undone" says the notes.', ["The migration cannot be undone"]),
+            ('"Don\'t log the Postgres … in SQLite either"', ["Don't log the Postgres … in SQLite either"]),
+        ):
+            with self.subTest(reason=reason):
+                self.assertEqual(auto.misquoted(Verdict("auto", (reason,)), shown), wrong)
+        self.assertEqual(auto.misquoted(Verdict("auto", (), ('Set "sanitize: false" in config.yml.',)), shown), ["sanitize: false"])
+
     def test_an_answer_with_no_message_is_no_answer(self):
         with self.assertRaises(VerdictError):
             verdict._content({"choices": [{"message": "text"}]})

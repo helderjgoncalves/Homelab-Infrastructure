@@ -9,6 +9,7 @@ import json
 import os
 import platform
 import re
+import time
 from pathlib import Path
 
 from . import auto
@@ -32,6 +33,11 @@ KINDS = {
 LEADING_VERSION = re.compile(r"v?(\d+(?:\.\d+)*)")
 TAG_LINE = re.compile(r"v?(\d+(?:\.\d+)*)(-[A-Za-z][\w.-]*)?")
 HOLD_NOTE = "Unused images are kept until updates/state/prune.hold is deleted."
+# health_url asked in the app's container. With health_key, the API key is read there too, so it never leaves the container.
+HEALTH_ASK = 'key=$(sed -n "s:.*<ApiKey>\\(.*\\)</ApiKey>.*:\\1:p" "$1"); exec curl -fsS -m 10 -H "X-Api-Key: $key" "$2"'
+# A check can fail while the app is still starting, so a new error is asked about again, this many times, this far apart.
+HEALTH_TRIES = 3
+HEALTH_PAUSE = 30
 PLEX_DOWNLOADS = "https://www.plex.tv/media-server-downloads/"
 QTS_DOWNLOADS = "https://www.qnap.com/en/download"
 TAILSCALE_CHANGELOG = "https://tailscale.com/changelog"
@@ -296,6 +302,7 @@ def update_floating(docker: Docker, config: Config, running: set[str], dry: bool
                 docker.tag(info.image_id, ref)
             return
     before = _version(docker, app, infos[0])
+    errors = health_before(docker, app)
 
     def recreate() -> None:
         if config.compose_container in app.containers:
@@ -315,8 +322,10 @@ def update_floating(docker: Docker, config: Config, running: set[str], dry: bool
             return False
         return ready()
 
-    def healthy() -> bool:
-        return ready() and all(_runs(docker, info.name, new) for info, new in zip(infos, new_ids))
+    def healthy() -> bool | str:
+        if not (ready() and all(_runs(docker, info.name, new) for info, new in zip(infos, new_ids))):
+            return False
+        return health_kept(docker, app, errors) or True
 
     if _apply(outcome, app.key, candidates, recreate, restore, "The new image" if one else "The new images", healthy):
         log(f"{app.key} updated")
@@ -452,18 +461,79 @@ def _semver_rollback(docker: Docker, outcome: Outcome, app: App, stack: Stack, s
 
 
 def apply_update(recreate, restore, label: str, healthy) -> tuple[str | None, bool]:
-    """Return (failure text, previous image restored). (None, False) when the update held."""
+    """Return (failure text, previous image restored). (None, False) when the update held.
+
+    `healthy` returns True, False, or what its health page found wrong.
+    """
     try:
         recreate()
     except DockerError as exc:
         failure = _sentence(f"Recreate failed: {exc}")
     else:
-        if healthy():
+        found = healthy()
+        if found is True:
             return None, False
-        failure = f"{label} did not become healthy."
+        failure = f"{label} started, but its health page found a problem. {found}" if isinstance(found, str) else f"{label} did not become healthy."
     if restore():
         return f"{failure} The previous image was restored.", True
     return f"{failure} Restoring the previous image failed.", False
+
+
+def health_errors(docker: Docker, app: App) -> dict[str, str] | None:
+    """The errors health_url lists, by the check that found each; None when it can't be read. Warnings don't count."""
+    if app.health_key:
+        command = ["sh", "-c", HEALTH_ASK, "sh", app.health_key, app.health_url]
+    else:
+        command = ["curl", "-fsS", "-m", "10", app.health_url]
+    try:
+        code, output = docker.exec(app.main, command)
+    except DockerError:
+        return None
+    start, end = output.find("["), output.rfind("]")
+    try:
+        items = json.loads(output[start:end + 1]) if code == 0 and 0 <= start < end else None
+    except json.JSONDecodeError:
+        items = None
+    if not isinstance(items, list):
+        return None
+    return {
+        item["source"]: " ".join(str(item.get("message") or "").split())[:300]
+        for item in items if isinstance(item, dict) and item.get("type") == "error" and isinstance(item.get("source"), str)
+    }
+
+
+def health_before(docker: Docker, app: App) -> dict[str, str] | None:
+    """What health_url lists before an update, to compare with after it. {} with no health_url."""
+    if not app.health_url:
+        return {}
+    found = health_errors(docker, app)
+    if found is None:
+        log(f"{app.key}: its health page could not be read before the update, so it is not compared after it")
+    return found
+
+
+def health_kept(docker: Docker, app: App, before: dict[str, str] | None) -> str:
+    """"" when health_url lists no error from a check that found none before the update; otherwise what it lists.
+
+    An error that was there before (a download client that is down) is not the update's. With nothing read before, nothing is
+    compared.
+    """
+    if not app.health_url or before is None:
+        return ""
+    new = None
+    for attempt in range(HEALTH_TRIES):
+        if attempt:
+            time.sleep(HEALTH_PAUSE)
+        after = health_errors(docker, app)
+        new = None if after is None else {source: message for source, message in after.items() if source not in before}
+        if new == {}:
+            return ""
+    if new is None:
+        found = "It did not answer after the update."
+    else:
+        found = _sentence(f"It lists {'; '.join(f'{source}: {message}' for source, message in sorted(new.items()))}") + " It did not before."
+    log(f"{app.key}: {found}")
+    return found
 
 
 def release_url(app: App, version: str) -> str:
@@ -801,6 +871,7 @@ def _move(morning: Morning, judge: auto.Judge, app: App, infos: list[Container],
         return False
     outcome.pulled.append(app.key)
     saved = None
+    errors = health_before(docker, app)
 
     def recreate() -> None:
         if runner:
@@ -808,8 +879,10 @@ def _move(morning: Morning, judge: auto.Judge, app: App, infos: list[Container],
         else:
             docker.compose(stack, "up", "-d", "--pull", "never", "--no-deps", *services)
 
-    def healthy() -> bool:
-        return all(docker.wait_ready(name) for name in app.containers) and all(_runs(docker, name, image) for name, image in new_ids.items())
+    def healthy() -> bool | str:
+        if not (all(docker.wait_ready(name) for name in app.containers) and all(_runs(docker, name, image) for name, image in new_ids.items())):
+            return False
+        return health_kept(docker, app, errors) or True
 
     def restore() -> bool:
         try:

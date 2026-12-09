@@ -21,9 +21,18 @@ SECTION = re.compile(
 )
 LINE = re.compile(
     r"breaking|incompatib|deprecat|migrat|remov|renam|no longer|dropp|drop support|end of life|\brequires?\b|\bmust\b"
-    r"|\bmanual(?:ly)?\b|now defaults?|default (?:is|was) changed|changed the default",
+    r"|\bmanual(?:ly)?\b|now defaults?|default (?:is|was) changed|changed the default|by default"
+    r"|\b(?:option|setting|config(?:uration)?) keys?\b",
     re.I,
 )
+# A compose environment line: its key and its value (`RADARR__AUTH__METHOD=Forms`).
+ENV_SETTING = re.compile(r"^[ \t]*-?[ \t]*[\"']?([A-Z][A-Z0-9_]+)[\"']?[ \t]*[=:][ \t]*(.*?)[ \t]*$", re.M)
+# Words of a setting too common in notes to say a line is about it: "Update React" is not about UPDATE__MECHANISM.
+GENERIC = {
+    "auto", "config", "data", "debug", "default", "disable", "disabled", "enable", "enabled", "false", "group", "host", "info",
+    "level", "method", "mode", "name", "none", "path", "port", "required", "true", "type", "update", "updates", "user", "value",
+    "warn",
+}
 LINK = re.compile(r"\[([^\]]+)\]\((https://[^)\s]+)\)")
 DEFINITION = re.compile(r"^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*\S+.*$", re.M)
 BARE = re.compile(r"https://[^\s<>()\[\]\"'`]+")
@@ -61,11 +70,16 @@ def between(releases: list[Release], current: tuple[int, ...], target: tuple[int
     return sorted(chosen + early, key=lambda release: (_pad(release.version), not release.prerelease, release.published or EPOCH))
 
 
-def relevant(text: str) -> str:
-    """The parts of release notes about breaking changes, deprecations, removals and migrations, and a count of the lines left out."""
+def relevant(text: str, words=()) -> str:
+    """The parts of release notes about breaking changes, deprecations, removals and migrations, and a count of the lines left out.
+
+    A line that names one of `words` (setup_words: what the compose service sets) is kept too, matched as the start of a word,
+    so "auth" keeps "Fixed redirection to login page for forms authentication".
+    """
     text = text.strip()
     if len(text) <= WHOLE:
         return text
+    setup = re.compile(rf"(?<![\w-])(?:{'|'.join(map(re.escape, sorted(words)))})", re.I) if words else None
     kept: list[str] = []
     level = 0
     left_out = 0
@@ -85,7 +99,7 @@ def relevant(text: str) -> str:
             above = "" if level else line
         if level:
             kept.append(line)
-        elif not depth and LINE.search(line):
+        elif not depth and (LINE.search(line) or (setup and setup.search(line))):
             if above:
                 kept.append(above)
                 left_out -= 1
@@ -94,7 +108,8 @@ def relevant(text: str) -> str:
         elif line.strip():
             left_out += 1
     if left_out:
-        kept.append(f"[{left_out} other lines left out: none mention a breaking change, deprecation, removal or migration]")
+        also = ", or what the compose service sets" if words else ""
+        kept.append(f"[{left_out} other lines left out: none mention a breaking change, deprecation, removal or migration{also}]")
     return "\n".join(kept).strip()
 
 
@@ -194,6 +209,22 @@ def compose_terms(block: str) -> set[str]:
         if "." in flag:
             terms.add(flag)
     return terms
+
+
+def setup_words(block: str) -> set[str]:
+    """The words notes would use for what a compose service sets: each part of its environment keys, past an `APP__` prefix,
+    and each value that is one word. `RADARR__AUTH__METHOD=Forms` gives "auth" and "forms"; GENERIC words and ones under
+    four letters are left out."""
+    found = set()
+    for key, value in ENV_SETTING.findall(block):
+        parts = key.lower().split("__")
+        parts = parts[1:] if len(parts) > 1 else parts
+        words = [word for part in parts for word in part.split("_")]
+        value = value.strip("\"'")
+        if re.fullmatch(r"[A-Za-z]+", value):
+            words.append(value.lower())
+        found.update(word for word in words if len(word) >= 4 and word not in GENERIC)
+    return found
 
 
 def undone(text: str) -> list[str]:

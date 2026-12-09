@@ -88,6 +88,12 @@
 #                    breaking_names is how a line names one, "{}" for the name
 #   linked_notes     with auto: also read the pages the notes link as release notes,
 #                    a migration guide or breaking changes
+#   health_url       floating: a page in the first container listing what the app
+#   health_key       finds wrong, as {source, type, message} (an *arr's health API),
+#                    asked with curl in the container before and after an update. An
+#                    error from a check that found none before rolls it back.
+#                    health_key is the XML file whose <ApiKey> the page needs, read
+#                    in the container
 #
 # Compose project, service and files come from the labels Compose puts on each
 # container, so an override file is never dropped.
@@ -255,6 +261,8 @@ tag_prefix = "v"
 hold_major = true
 auto = "on"
 rollback_files = ["/config/radarr.db", "/config/radarr.db-wal", "/config/radarr.db-shm", "/config/config.xml"]
+health_url = "http://127.0.0.1:7878/api/v3/health"
+health_key = "/config/config.xml"
 
 [apps.sonarr]
 title = "Sonarr"
@@ -265,6 +273,8 @@ tag_prefix = "v"
 hold_major = true
 auto = "on"
 rollback_files = ["/config/sonarr.db", "/config/sonarr.db-wal", "/config/sonarr.db-shm", "/config/config.xml"]
+health_url = "http://127.0.0.1:8989/api/v3/health"
+health_key = "/config/config.xml"
 
 [apps.prowlarr]
 title = "Prowlarr"
@@ -275,6 +285,8 @@ tag_prefix = "v"
 hold_major = true
 auto = "on"
 rollback_files = ["/config/prowlarr.db", "/config/prowlarr.db-wal", "/config/prowlarr.db-shm", "/config/config.xml"]
+health_url = "http://127.0.0.1:9696/api/v1/health"
+health_key = "/config/config.xml"
 
 [apps.qbittorrent]
 title = "qBittorrent"

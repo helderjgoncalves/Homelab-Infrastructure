@@ -28,6 +28,22 @@ class NotesTests(unittest.TestCase):
         self.assertNotIn("Improved thing", kept)
         self.assertTrue(kept.endswith("[203 other lines left out: none mention a breaking change, deprecation, removal or migration]"))
 
+    def test_long_notes_keep_the_lines_about_what_the_compose_service_sets(self):
+        block = ("  radarr:\n    environment:\n      - PUID=1000\n      - TZ=Europe/Lisbon\n      - RADARR__AUTH__METHOD=Forms\n"
+                 "      - RADARR__AUTH__REQUIRED=Enabled\n      - RADARR__LOG__LEVEL=info\n      - RADARR__UPDATE__MECHANISM=Docker\n")
+        words = notes.setup_words(block)
+        self.assertEqual(words, {"puid", "auth", "forms", "mechanism", "docker"})
+        filler = "\n".join(f"* Update React thing {index}" for index in range(200))
+        text = (f"## Changes:\n{filler}\n* Fixed redirection to login page for forms authentication\n* New: OIDC authentication\n"
+                "* Detailed progress bar enabled by default\n* Fix option key for Disabled For Localhost\n* Media info shown in the list")
+        kept = notes.relevant(text, words)
+        for line in ("forms authentication", "OIDC authentication", "enabled by default", "option key"):
+            self.assertIn(line, kept)
+        self.assertNotIn("Update React", kept)
+        self.assertNotIn("Media info", kept)
+        self.assertTrue(kept.endswith("[201 other lines left out: none mention a breaking change, deprecation, removal or migration, or what the compose service sets]"))
+        self.assertNotIn("OIDC", notes.relevant(text))
+
     def test_between(self):
         releases = [release("v1.0.0", 30), release("v1.1.0", 20), Release((1, 2, 0), "v1.2.0-rc1", NOW - timedelta(days=15), prerelease=True), release("v1.2.0", 10)]
         self.assertEqual([item.tag for item in notes.between(releases, (1, 0, 0), (1, 2, 0))], ["v1.1.0", "v1.2.0-rc1", "v1.2.0"])

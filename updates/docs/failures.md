@@ -32,6 +32,8 @@ A pull that failed on a busy or unreachable registry is not mailed the first tim
 
 Healthy means its healthcheck passes within 6 minutes. A container without one must stay up for three checks 15 seconds apart. A container that restarts while it is checked is not healthy.
 
+A healthcheck that answers `/ping` says the app is up, not that it still works. An app with `health_url` (Radarr, Sonarr and Prowlarr: their health API) is also asked what it finds wrong, with curl in its own container, once before the update and again once it is healthy. The API key comes from `health_key` (their `config.xml`), read in the container, so it never leaves it. An error from a check that listed none before, such as an indexer or download client the new version can't use, makes the update not healthy, and it is rolled back like one that fails its healthcheck; the mail says what the page listed. A new error is asked about three times, 30 seconds apart, since a check can fail while the app is still starting. An error that was there before (qBittorrent stopped) is not the update's, and warnings don't count. A page that answered before and not after is a failure too; one that could not be read before is not compared.
+
 If a recreate fails or the container does not become healthy, the previous image is tagged back and the container is recreated. That failure is mailed that morning. The image that failed is written to `state/rejected.tsv` and is not tried again; the next new image is. Delete its line to try it again.
 
 If restoring the previous image also fails, `state/prune.hold` is written and the weekly prune is skipped, so the previous image stays on disk. Each skipped prune is mailed the next morning as a reminder. Delete the file once the container is fixed.

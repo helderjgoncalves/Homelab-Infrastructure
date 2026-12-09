@@ -29,8 +29,11 @@ AUTO_FIELDS = (
 )
 FIELDS = {
     "title", "policy", "containers", "members", "releases", "tag_prefix", "pin_minor", "rollback", "rollback_files",
-    "image", "version_file", "version_command", "hold_major", "wait_days", "critical", "auto", "variant", *AUTO_FIELDS,
+    "image", "version_file", "version_command", "hold_major", "wait_days", "critical", "auto", "variant", "health_url", "health_key",
+    *AUTO_FIELDS,
 }
+# The app's own health page, asked from inside its container: only that container's loopback.
+HEALTH_URL = re.compile(r"http://(?:127\.0\.0\.1|localhost):\d{1,5}/[^\s\"'`$\\]*")
 
 
 class ConfigError(ValueError):
@@ -75,6 +78,10 @@ class App:
     breaking_names: str = ""
     # hub: the tag variant every release is published with (`-alpine`), when the tag the containers run has none.
     variant: str = ""
+    # A JSON list of {source, type, message} the first container serves, such as an *arr's /api/v3/health, and the XML file in
+    # it whose <ApiKey> that page needs. An error it did not list before an update rolls the update back.
+    health_url: str = ""
+    health_key: str = ""
 
     @property
     def main(self) -> str:
@@ -243,11 +250,19 @@ def _app(file: str, key: str, table) -> App:
     variant = _text(where, table, "variant")
     if variant and (not variant.startswith("-") or len(variant) < 2 or not releases.startswith("hub:")):
         raise ConfigError(f"{where}.variant is a tag suffix such as -alpine, for hub: releases")
+    health_url = _text(where, table, "health_url")
+    health_key = _text(where, table, "health_key")
+    if health_url and not HEALTH_URL.fullmatch(health_url):
+        raise ConfigError(f"{where}.health_url must be an http://127.0.0.1:<port>/ or http://localhost:<port>/ address in the container")
+    if health_url and policy != "floating":
+        raise ConfigError(f"{where}.health_url is for floating apps")
+    if health_key and not (health_url and _absolute(health_key)):
+        raise ConfigError(f"{where}.health_key must be an absolute path in the container, and needs health_url")
     return App(
         key, title, policy, containers, members, releases, _text(where, table, "tag_prefix"),
         image, version_file, tuple(command), pin_minor, rollback, rollback_files, hold_major, wait_days, critical,
         auto, inventory_file, inventory_key, inventory_match, inventory_extra, context_files, deprecations_files,
-        deprecations_match, linked_notes, breaking_marker, breaking_names, variant,
+        deprecations_match, linked_notes, breaking_marker, breaking_names, variant, health_url, health_key,
     )
 
 
