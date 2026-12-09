@@ -351,10 +351,10 @@ class PushTests(MainCase):
         patcher = mock.patch.dict(os.environ, {"UPDATE_TODAY": "2026-11-16", "UPDATE_WDAY": "1"})
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.push_updates(True)
+        self.push("all")
 
-    def push_updates(self, on: bool) -> None:
-        patcher = mock.patch.object(update, "load_config", return_value=replace(CONFIG, push_updates=on))
+    def push(self, setting: str) -> None:
+        patcher = mock.patch.object(update, "load_config", return_value=replace(CONFIG, push=setting))
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -368,13 +368,23 @@ class PushTests(MainCase):
         self.assertEqual([kept.key for kept in update._load_bumps()], ["traefik", "mosquitto"])
         self.assertEqual(self.letters, [])
 
-    def test_with_push_updates_off_only_a_release_to_install_by_hand_is_pushed(self):
+    RADARR = Notice("radarr", "6.4.4.10685", "7.0.3.10918", "https://github.com/Radarr/Radarr/releases", True, "manual")
+
+    def test_needed_pushes_only_a_release_to_install_by_hand(self):
         self.env("NTFY_TOPIC=t\n")
-        self.push_updates(False)
-        radarr = Notice("radarr", "6.4.4.10685", "7.0.3.10918", "https://github.com/Radarr/Radarr/releases", True, "manual")
-        self.outcome.notices.append(radarr)
+        self.push("needed")
+        self.outcome.notices.append(self.RADARR)
         update.main([])
-        self.assertEqual([item for item, _topic, _server in self.pushes], [radarr])
+        self.assertEqual([item for item, _topic, _server in self.pushes], [self.RADARR])
+        self.assertEqual([kept.key for kept in update._load_bumps()], ["traefik", "mosquitto"])
+
+    def test_off_pushes_nothing_and_still_keeps_it_for_the_mail(self):
+        self.env("NTFY_TOPIC=t\n")
+        self.push("off")
+        self.outcome.notices.append(self.RADARR)
+        update.main([])
+        update.main(["--notify-only"])
+        self.assertEqual(self.pushes, [])
         self.assertEqual([kept.key for kept in update._load_bumps()], ["traefik", "mosquitto"])
 
     def test_another_server_can_be_set(self):

@@ -3,8 +3,8 @@
 The stacks directory is the parent of updates/. Nothing here is pinned to a
 machine path.
 
-  updates/update.sh                update at 10:57, push each new release to install by hand (and each
-                                   update, with push_updates) to ntfy, mail an error, hold the rest
+  updates/update.sh                update at 10:57, push to ntfy what `push` asks for, mail an error,
+                                   hold the rest
   updates/update.sh --digest       Sunday noon mail, then prune unused images; no updates
   updates/update.sh --dry-run      decide only
   updates/update.sh --check        confirm the compose container can run compose, and say what each
@@ -96,14 +96,16 @@ def main(argv: list[str]) -> int:
             log(f"cleared the lock of a run that started {stale} and did not finish")
         if digest:
             notices = _notices(docker, config, _judge(docker, config, asking=False))
-            _push_releases(notices, dry)
+            if config.push != "off":
+                _push_releases(notices, dry)
             _board(docker, config, notices, [], dry)
             code = _send_report(notices, [], [], dry, weekly=True)
             _weekly_prune(docker, dry)
             return code
         if "--notify-only" in argv:
             notices = _notices(docker, config, _judge(docker, config, asking=False))
-            _push_releases(notices, dry)
+            if config.push != "off":
+                _push_releases(notices, dry)
             _board(docker, config, notices, [], dry)
             return _send_notices(notices, dry)
         outcome = Outcome()
@@ -125,9 +127,10 @@ def main(argv: list[str]) -> int:
             outcome.issues.extend(_keep_verdicts(judge))
             outcome.issues.extend(_unchecked_issues(outcome.unchecked, _clock()[1]))
             outcome.issues.extend(_prune_error())
-        if config.push_updates:
+        if config.push == "all":
             _push(outcome.bumps, dry)
-        _push_releases(outcome.notices, dry)
+        if config.push != "off":
+            _push_releases(outcome.notices, dry)
         _board(docker, config, outcome.notices, outcome.bumps, dry)
         return _send_report(outcome.notices, outcome.bumps, outcome.issues, dry)
     finally:
