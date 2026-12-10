@@ -6,7 +6,7 @@ services:
     # is pinned. updates/ asks Workers AI about each new release and, when
     # nothing needs a hand, moves this tag itself, saving .storage and the DB
     # first and rolling back if it is not healthy; otherwise it is mailed.
-    image: ghcr.io/home-assistant/home-assistant:2026.11.3
+    image: ghcr.io/home-assistant/home-assistant:2026.12.1
     container_name: homeassistant
     restart: unless-stopped
     # Host networking is the HA-recommended mode: required for mDNS / SSDP /
