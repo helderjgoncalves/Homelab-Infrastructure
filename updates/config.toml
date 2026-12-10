@@ -195,8 +195,8 @@ inventory_match = "/integrations/{}/"
 # The entity platforms add what YAML sets up, which has no config entry: template, group, utility_meter, input_*.
 inventory_extra = [{ file = "/config/.storage/core.entity_registry", key = "platform" }]
 # Breaking changes almost always link an integration set up here, so notes that do are asked about, with those named,
-# rather than held unasked. Shadow for now: what Workers AI says goes in the mail and the Homer box, nothing is installed.
-ask_named = "shadow"
+# rather than held unasked; one Workers AI finds touches nothing set up goes in by itself.
+ask_named = "on"
 # The dashboards name the cards and entities a renamed one breaks; the manifest is the one custom integration's version.
 context_files = [
   "/config/configuration.yaml",

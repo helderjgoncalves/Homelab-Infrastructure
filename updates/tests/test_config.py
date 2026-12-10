@@ -320,8 +320,8 @@ class AutoConfigTests(unittest.TestCase):
             with self.subTest(message=message):
                 self.rejects(text, message)
 
-    def test_home_assistant_asks_about_what_its_notes_name_in_shadow(self):
-        self.assertEqual({key: app.ask_named for key, app in APPS.items() if app.ask_named}, {"homeassistant": "shadow"})
+    def test_home_assistant_asks_about_what_its_notes_name(self):
+        self.assertEqual({key: app.ask_named for key, app in APPS.items() if app.ask_named}, {"homeassistant": "on"})
 
     def test_only_immich_waits(self):
         self.assertEqual({key: app.wait_days for key, app in APPS.items() if app.wait_days}, {"immich": 7})

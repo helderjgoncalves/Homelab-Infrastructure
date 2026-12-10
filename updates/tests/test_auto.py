@@ -170,8 +170,8 @@ class OutsideAutoTests(AutoCase):
         self.assertEqual(self.path.read_text(), TRAEFIK_COMPOSE)
         self.assertEqual(outcome.notices, [Notice("traefik", "3.6.2", "4.0.1", TRAEFIK_URL, True, "manual", ("The dashboard moved.",), ("Rename the dashboard flag.",), held=HELD_AI)])
 
-    def test_a_reason_quoting_words_the_notes_do_not_have_keeps_it_by_hand(self):
-        self.answer = Verdict("auto", ('The notes say "new settings keep their defaults", so nothing changes.',))
+    def test_a_reason_quoting_words_the_notes_do_not_have_twice_keeps_it_by_hand(self):
+        self.answer = Verdict("auto", ('The notes say "new settings keep their defaults", so nothing changes.',), said="first")
         outcome = self.collect()
         self.assertEqual(self.path.read_text(), TRAEFIK_COMPOSE)
         notice = outcome.notices[0]
@@ -180,7 +180,36 @@ class OutsideAutoTests(AutoCase):
             "Workers AI quoted words the notes it was shown don't have (“new settings keep their defaults”), so its reasons can't be checked.",
             'The notes say "new settings keep their defaults", so nothing changes.',
         ))
-        self.assertEqual(self.journal()[0]["decision"]["decision"], "manual")
+        self.assertEqual(len(self.asked), 2)
+        followup = self.again[1]
+        self.assertEqual(followup[0], {"role": "assistant", "content": "first"})
+        self.assertIn("“new settings keep their defaults”", followup[1]["content"])
+        entry = self.journal()[0]
+        self.assertEqual((entry["decision"]["decision"], entry["again"]["said"]["decision"]), ("manual", "auto"))
+
+    def test_a_misquote_put_right_when_asked_again_goes_in(self):
+        self.answer = [
+            Verdict("auto", ('The notes say "new settings keep their defaults", so nothing changes.',)),
+            Verdict("auto", ("“Faster   ROUTING.” touches nothing set up.",)),
+        ]
+        outcome = self.collect()
+        self.assertEqual(self.docker.boxes["traefik"].image_id, "new")
+        self.assertEqual((outcome.notices, len(self.asked)), ([], 2))
+
+    def test_a_second_answer_that_finds_a_change_keeps_it_by_hand(self):
+        self.answer = [
+            Verdict("auto", ('The notes say "new settings keep their defaults", so nothing changes.',)),
+            Verdict("manual", ("“Faster   ROUTING.” changes the router config.",), ("Check the routers.",)),
+        ]
+        notice = self.collect().notices[0]
+        self.assertEqual((notice.verdict, notice.reasons, notice.held), ("manual", ("“Faster   ROUTING.” changes the router config.",), HELD_AI))
+
+    def test_a_failed_second_ask_keeps_it_by_hand(self):
+        self.answer = [Verdict("auto", ('The notes say "new settings keep their defaults", so nothing changes.',)), VerdictError("HTTP 500")]
+        notice = self.collect().notices[0]
+        self.assertEqual(notice.verdict, "manual")
+        self.assertIn("quoted words the notes it was shown don't have", notice.reasons[0])
+        self.assertEqual(self.journal()[0]["again"], {"error": "HTTP 500"})
 
     def test_a_reason_quoting_the_notes_goes_in(self):
         self.answer = Verdict("auto", ("“Faster   ROUTING.” and “- Fix a …crash” touch nothing set up.", 'It is "traefik".'))

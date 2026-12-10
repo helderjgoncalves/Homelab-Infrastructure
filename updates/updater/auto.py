@@ -57,6 +57,8 @@ QUOTED = re.compile(r"[\"“”]([^\"“”]{8,300})[\"“”]")
 ELLIPSIS = re.compile(r"\.\.\.|…")
 CARRIED = "{version} was held for breaking changes, and this update would install it too."
 MISQUOTED = "Workers AI quoted words the notes it was shown don't have (“{quote}”), so its reasons can't be checked."
+REQUOTE = ("The message does not have these quotes word for word: {quotes}. Answer again, in the same JSON. Quote each line a reason "
+           "rests on exactly as the notes write it, and quote nothing for a reason about what they don't say.")
 
 
 def fingerprint(text: str) -> str:
@@ -142,7 +144,13 @@ class Judge:
                 return self._failed(key)
             entry.update(answer=answer.said, said=_plain(answer))
             found = combine(replace(answer, held=HELD_AI), vetoes)
-            wrong = misquoted(answer, messages(question)[1]["content"])
+            shown_text = messages(question)[1]["content"]
+            wrong = misquoted(answer, shown_text)
+            if wrong and found.auto:
+                again = self._requote(app, question, answer, wrong, entry)
+                if again is not None:
+                    answer, wrong = again, misquoted(again, shown_text)
+                    found = combine(replace(answer, held=HELD_AI), vetoes)
             if wrong and found.auto:
                 found = Verdict("manual", (MISQUOTED.format(quote=wrong[0]), *answer.reasons)[:5], answer.actions)
             if found.auto and question.named and app.ask_named == "shadow":
@@ -150,6 +158,19 @@ class Judge:
         self._keep(key, found, shown)
         self._journal({**entry, "decision": _plain(found)})
         log(f"{app.key} {version}: {found.decision}. {' '.join(found.reasons)}")
+        return found
+
+    def _requote(self, app: App, question: Question, answer: Verdict, wrong: list[str], entry: dict) -> Verdict | None:
+        """Asked once more, told which quotes the notes don't have: a reworded quote is more often a slip than a wrong verdict."""
+        quotes = "; ".join(f"“{quote}”" for quote in wrong)
+        again = ({"role": "assistant", "content": answer.said}, {"role": "user", "content": REQUOTE.format(quotes=quotes)})
+        try:
+            found = ask(question, self.env, again)
+        except VerdictError as exc:
+            log(f"{app.key}: Workers AI was asked again about its quotes: {exc}")
+            entry["again"] = {"error": str(exc)}
+            return None
+        entry["again"] = {"answer": found.said, "said": _plain(found)}
         return found
 
     def waiting(self, key: str, version: str) -> bool:

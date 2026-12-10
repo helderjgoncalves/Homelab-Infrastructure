@@ -118,10 +118,11 @@ def _by_itself(saved: tuple[str, ...]) -> str:
     return f"{steps} starts the previous image again. It saves no files first, so data the new version changes stays changed."
 
 
-def ask(question: Question, env: dict[str, str]) -> Verdict:
+def ask(question: Question, env: dict[str, str], again: tuple[dict, ...] = ()) -> Verdict:
+    """`again` follows the question: an earlier answer and what to fix in it."""
     body = {
         "model": env.get("CLOUDFLARE_AI_MODEL") or MODEL,
-        "messages": messages(question),
+        "messages": [*messages(question), *again],
         "max_tokens": MAX_TOKENS,
         "temperature": 0,
     }

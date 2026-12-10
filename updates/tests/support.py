@@ -345,11 +345,15 @@ class AutoCase(unittest.TestCase):
         self.asked: list[verdict.Question] = []
         self.answer: Verdict | Exception = Verdict("auto", ("Only fixes.",))
 
-        def ask(question, env):
+        self.again: list[tuple] = []
+
+        def ask(question, env, again=()):
             self.asked.append(question)
-            if isinstance(self.answer, Exception):
-                raise self.answer
-            return self.answer
+            self.again.append(again)
+            answer = self.answer.pop(0) if isinstance(self.answer, list) else self.answer
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
 
         for target, name, value in ((auto, "STACKS", self.dir), (auto, "ROLLBACK", self.dir / "rollback"), (auto, "ask", ask)):
             patcher = mock.patch.object(target, name, value)
