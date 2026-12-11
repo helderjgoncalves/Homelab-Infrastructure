@@ -242,6 +242,7 @@ policy = "report"
 containers = ["opencloud-opencloud-1"]
 members = ["opencloud-collabora-1", "opencloud-thumbnails-1", "opencloud-yjs-1"]
 releases = "github:opencloud-eu/opencloud"
+tag_prefix = "v"
 
 [apps.mosquitto]
 title = "Mosquitto"

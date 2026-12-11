@@ -193,7 +193,7 @@ class StateTests(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         for name, value in (("BOARD", self.dir / "homer" / "updates.json"), ("PENDING", state / "board-pending.tsv"),
-                            ("RECENT", state / "board-recent.tsv")):
+                            ("RECENT", state / "board-recent.tsv"), ("RUNNING", state / "board-running.tsv")):
             patcher = mock.patch.object(board, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)

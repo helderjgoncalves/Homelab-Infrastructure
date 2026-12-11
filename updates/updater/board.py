@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 
+from . import jobs
 from .config import App, Config
 from .mail import ICON_URL, ICONS, TITLES, Bump, Notice, _bump_detail
 from .runtime import HERE, STACKS, Docker, DockerError
@@ -19,6 +20,8 @@ from .runtime import HERE, STACKS, Docker, DockerError
 BOARD = STACKS / "homer" / "assets" / "updates.json"
 PENDING = HERE / "state" / "board-pending.tsv"
 RECENT = HERE / "state" / "board-recent.tsv"
+# What each app ran at the last run, and its version: an install the updater didn't make went in by hand.
+RUNNING = HERE / "state" / "board-running.tsv"
 DAYS = 7
 # A release no longer listed while its app runs the same install, as when its check failed or its stack sleeps, stays this long.
 STALE_DAYS = 14
@@ -70,15 +73,27 @@ def update(docker: Docker, config: Config, notices: list[Notice], bumps: list[Bu
         )
     # Listed in another state, such as waiting out its days or going in by itself: nothing is left to install by hand.
     listed = {notice.key for notice in notices}
+    moved = set()
     for key, row in _load_pending().items():
         if key in rows or key in bumped or key in listed:
             continue
         now = _install(docker, config.apps.get(key))
         if row.install and now and now != row.install:
             recent.append(Done(today, key, row.running, row.available, row.url, "hand"))
+            moved.add(key)
         elif (today - row.seen).days < STALE_DAYS:
             rows[key] = row
-    _save(rows, recent)
+    # Any other app that runs a new install the updater didn't make, such as a release it never listed, went in by hand too.
+    running = _load_running()
+    for key, app in config.apps.items():
+        install, version = _running(docker, app)
+        if not install:
+            continue
+        before = running.get(key)
+        if before and before[0] != install and key not in bumped and key not in moved:
+            recent.append(Done(today, key, before[1], version, jobs.release_url(app, version) if version else "", "hand"))
+        running[key] = (install, version)
+    _save(rows, recent, running)
     _publish(render(list(rows.values()), recent, today))
 
 
@@ -191,6 +206,22 @@ def _install(docker: Docker, app: App | None) -> str:
         return ""
 
 
+def _running(docker: Docker, app: App) -> tuple[str, str]:
+    """The app's install and its version, or two empty strings when they can't be read."""
+    if not app.containers:
+        install = _install(docker, app)
+        return install, install
+    try:
+        info = docker.inspect(app.main)
+    except DockerError:
+        return "", ""
+    return info.image_id, jobs._version(docker, app, info)
+
+
+def _load_running() -> dict[str, tuple[str, str]]:
+    return {parts[0]: (parts[1], parts[2]) for parts in _lines(RUNNING) if len(parts) == 3 and parts[1]}
+
+
 def _load_pending() -> dict[str, Pending]:
     rows = {}
     for parts in _lines(PENDING):
@@ -223,7 +254,7 @@ def _lines(path: Path) -> list[list[str]]:
     return [line.split("\t") for line in path.read_text().splitlines()]
 
 
-def _save(rows: dict[str, Pending], recent: list[Done]) -> None:
+def _save(rows: dict[str, Pending], recent: list[Done], running: dict[str, tuple[str, str]]) -> None:
     _write(PENDING, "".join(
         "\t".join((row.key, row.running, row.available, row.url, row.note, row.tag, row.install, row.seen.isoformat())) + "\n"
         for row in rows.values()
@@ -231,6 +262,7 @@ def _save(rows: dict[str, Pending], recent: list[Done]) -> None:
     _write(RECENT, "".join(
         "\t".join((item.day.isoformat(), item.key, item.before, item.after, item.url, item.how)) + "\n" for item in recent
     ))
+    _write(RUNNING, "".join(f"{key}\t{install}\t{version}\n" for key, (install, version) in sorted(running.items())))
 
 
 def _publish(box: dict[str, str]) -> None:

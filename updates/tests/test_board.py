@@ -21,15 +21,16 @@ HA = Notice("homeassistant", "2026.11.4", "2026.12.1", "https://example.test/h",
 
 
 class Installs:
-    """Each container's image id; a missing one can't be read."""
+    """Each container's image id and version label; a missing one can't be read."""
 
-    def __init__(self, images: dict[str, str]):
+    def __init__(self, images: dict[str, str], versions: dict[str, str] | None = None):
         self.images = images
+        self.versions = versions or {}
 
     def inspect(self, name: str):
         if name not in self.images:
             raise DockerError(f"{name} not found")
-        return SimpleNamespace(image_id=self.images[name])
+        return SimpleNamespace(name=name, image_id=self.images[name], version=self.versions.get(name, ""))
 
 
 class BoxTests(StateTests):
@@ -124,6 +125,32 @@ class BoxTests(StateTests):
         with mock.patch.dict("os.environ", {"QTS_VERSION": "5.2.8", "QTS_BUILD": "20261201"}):
             box = self.update(today=TODAY + timedelta(days=1))
         self.assertIn("By hand", box["content"])
+
+    def test_an_install_never_listed_that_the_updater_did_not_make_went_in_by_hand(self):
+        self.docker.versions["opencloud-opencloud-1"] = "9.2.0"
+        self.assertEqual(self.update(), {"title": "", "content": ""})
+        self.docker.images["opencloud-opencloud-1"] = "sha256:b"
+        self.docker.versions["opencloud-opencloud-1"] = "9.3.0"
+        content = self.update(today=TODAY + timedelta(days=1))["content"]
+        self.assertIn("OpenCloud", content)
+        self.assertIn('<a href="https://github.com/opencloud-eu/opencloud/releases/tag/v9.3.0" target="_blank" rel="noreferrer">'
+                      "9.2.0 → 9.3.0</a>", content)
+        self.assertIn("By hand", content)
+        self.assertEqual(content.count("<li>"), 1)
+        self.assertEqual(self.update(today=TODAY + timedelta(days=2))["content"].count("<li>"), 1)
+
+    def test_the_first_run_only_records_what_runs(self):
+        self.docker.images["opencloud-opencloud-1"] = "sha256:b"
+        self.assertEqual(self.update(), {"title": "", "content": ""})
+        self.assertIn("opencloud-opencloud-1\tsha256:b\t", board.RUNNING.read_text())
+
+    def test_an_install_the_updater_made_or_one_that_cannot_be_read_is_not_by_hand(self):
+        self.update()
+        self.docker.images["homeassistant"] = "sha256:new"
+        del self.docker.images["opencloud-opencloud-1"]
+        box = self.update(bumps=[Bump("homeassistant", "2026.11.4", "2026.12.1")], today=TODAY + timedelta(days=1))
+        self.assertNotIn("By hand", box["content"])
+        self.assertIn("opencloud-opencloud-1\tsha256:a\t", board.RUNNING.read_text())
 
     def test_a_long_reason_is_cut_at_a_word(self):
         long = Notice("homeassistant", "2026.11.4", "2026.12.1", "https://example.test/h", verdict="manual",
