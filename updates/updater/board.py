@@ -1,7 +1,7 @@
 """The Updates box at the top of Homer: the releases to install by hand, then what was updated in the last week.
 
 Homer fetches homer/assets/updates.json (message.url in its config.yml) and shows the box only while it has a content, so a
-quiet week writes empty strings and the box goes away. custom.css moves it under the services, closed to one line.
+quiet week writes empty strings and the box goes away. custom.css keeps it above the services, closed to one line.
 """
 
 from __future__ import annotations
@@ -100,7 +100,7 @@ def render(rows: list[Pending], recent: list[Done], today: date) -> dict[str, st
         counts.append(_count(len(done), "updated in the last 7 days", noun=False))
     summary = '<i class="fas fa-arrows-rotate"></i>' + '<span class="updates-dot">·</span>'.join(counts)
     box = "updates-box has-pending" if rows else "updates-box"
-    # No title: Homer then draws no header, and the box stays one closed line under the dashboard until it is opened.
+    # No title: Homer then draws no header, and the box stays one closed line above the services until it is opened.
     return {
         "title": "",
         "content": f'<details class="{box}"><summary>{summary}</summary>{"".join(parts)}</details>',
