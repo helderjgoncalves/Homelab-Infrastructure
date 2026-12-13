@@ -148,6 +148,15 @@ class BoxTests(StateTests):
         self.assertEqual([(bump.key, bump.before, bump.after, bump.hand) for bump in found], [("opencloud-opencloud-1", "9.2.0", "9.3.0", True)])
         self.assertEqual(board.update(self.docker, CONFIG, [], [], TODAY + timedelta(days=2)), [])
 
+    def test_a_host_app_the_updater_installed_is_not_by_hand_the_next_morning(self):
+        with mock.patch.dict("os.environ", {"TAILSCALE_VERSION": "1.106.4"}):
+            self.update()
+            self.update(bumps=[Bump("tailscale", "1.106.4", "1.106.5")], today=TODAY + timedelta(days=1))
+        with mock.patch.dict("os.environ", {"TAILSCALE_VERSION": "1.106.5"}):
+            box = self.update(today=TODAY + timedelta(days=2))
+        self.assertNotIn("By hand", box["content"])
+        self.assertIn("tailscale\t1.106.5\t1.106.5", board.RUNNING.read_text())
+
     def test_the_first_run_only_records_what_runs(self):
         self.docker.images["opencloud-opencloud-1"] = "sha256:b"
         self.assertEqual(self.update(), {"title": "", "content": ""})

@@ -88,6 +88,10 @@ def update(docker: Docker, config: Config, notices: list[Notice], bumps: list[Bu
     # Any other app that runs a new install the updater didn't make, such as a release it never listed, went in by hand too.
     running = _load_running()
     for key, app in config.apps.items():
+        # update.sh reads a host app's version before the run, so after the updater installs one it is the old one.
+        if key in bumped and not app.containers:
+            running.pop(key, None)
+            continue
         install, version = _running(docker, app)
         if not install:
             continue
