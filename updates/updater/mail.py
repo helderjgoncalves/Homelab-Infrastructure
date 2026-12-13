@@ -43,7 +43,7 @@ PHONE = """
 # A flag such as --api.dashboard.enabled stays on one line.
 FLAG = re.compile(r"(?<![\w-])(--?[A-Za-z][\w.=-]*)")
 # A tag's (background, text) in light mode; its class sets dark mode.
-TONES = {"m-warn": ("#fff1db", "#8a5300"), "m-info": ("#e8f1fb", "#2f5f94"), "m-quiet": ("#eef1f5", "#54627a"), "m-ok": ("#e6f6ec", "#1f7a3f")}
+TONES = {"m-warn": ("#ffefd2", "#8a4b00"), "m-info": ("#e1edfb", "#1e4f8a"), "m-quiet": ("#eef1f5", "#475569"), "m-ok": ("#dcf3e4", "#166534")}
 
 # The updater's own rows. The apps' titles come from config.toml through use_titles.
 TITLES = {
