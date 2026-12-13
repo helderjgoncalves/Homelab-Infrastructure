@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import urllib.error
@@ -13,9 +14,11 @@ from .verdict import HELD_AI, HELD_BREAKING
 
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif"
 ICONS = Path(__file__).resolve().parents[1] / "icons"
-# The repo is public. Gmail fetches a linked image through its proxy and caches it, where an attached one loads on every open.
-# An icon shows only once it is pushed to main.
+# The repo is public: the push and the Updates box in Homer link icons here. An icon shows only once it is pushed to main.
 ICON_URL = "https://raw.githubusercontent.com/helderjgoncalves/Homelab-Infrastructure/main/updates/icons"
+# The mail embeds its icons instead: Gmail took the mail with images linked from raw.githubusercontent.com for phishing, and
+# blocked them.
+CID = re.compile(r'src="cid:icon-([\w.-]+)"')
 # One sentence on who found breaking changes, after "install it by hand".
 FOUND = {HELD_AI: "Breaking changes detected by AI.", HELD_BREAKING: "Breaking changes detected in the notes."}
 DARK = """
@@ -246,6 +249,12 @@ def send(letter: Letter, env: dict[str, str]) -> None:
         "text": letter.text,
         "html": letter.html,
     }
+    keys = sorted(set(CID.findall(letter.html)))
+    if keys:
+        body["attachments"] = [
+            {"filename": f"{key}.png", "content": base64.b64encode((ICONS / f"{key}.png").read_bytes()).decode(), "content_id": f"icon-{key}"}
+            for key in keys
+        ]
     payload = json.dumps(body).encode()
     request = urllib.request.Request(
         "https://api.resend.com/emails",
@@ -299,7 +308,7 @@ def _page(subject: str, eyebrow: str, eyebrow_class: str, eyebrow_color: str, ti
         </td></tr>
         <tr><td style="padding:18px 28px 20px">{body}</td></tr>
       </table>
-      <p class="m-muted" style="margin:16px 0 0;max-width:560px;font-size:12px;line-height:1.5;color:#7a879c">Sent by the nightly update on the NAS.</p>
+      <p class="m-muted" style="margin:16px 0 0;max-width:560px;font-size:12px;line-height:1.5;color:#7a879c">Sent by the container updater on the NAS.</p>
     </td></tr>
   </table>
 </body>
@@ -379,7 +388,7 @@ def _icon_cell(key: str, border: str) -> str:
         return ""
     return (
         f'<td width="34" valign="top" style="width:34px;padding:9px 10px 8px 0;{border}">'
-        f'<img src="{ICON_URL}/{key}.png" width="24" height="24" alt="" '
+        f'<img src="cid:icon-{key}" width="24" height="24" alt="" '
         'style="display:block;width:24px;height:24px;border:0;border-radius:6px;"></td>'
     )
 

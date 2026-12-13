@@ -100,7 +100,7 @@ class QtsTests(unittest.TestCase):
         letter = pinned_letter([Notice("qts", "5.2.11.3683 build 20261114", "5.2.12.3700 build 20261201", "https://example.test/notes")])
         self.assertIn("QTS", letter.html)
         self.assertIn("5.2.12.3700 build 20261201", letter.text)
-        self.assertIn('src="https://raw.githubusercontent.com/helderjgoncalves/Homelab-Infrastructure/main/updates/icons/qts.png"', letter.html)
+        self.assertIn('src="cid:icon-qts"', letter.html)
 
 
 # The stable feed as pkgs.tailscale.com/stable/?mode=json returns it, trimmed to the QNAP keys.
@@ -394,4 +394,4 @@ class TailscaleTests(unittest.TestCase):
         self.assertEqual(self.WAITS.detail, "Goes in by itself the first morning nobody is using it.")
         letter = pinned_letter([self.WAITS])
         self.assertIn("Tailscale", letter.html)
-        self.assertIn('icons/tailscale.png"', letter.html)
+        self.assertIn('cid:icon-tailscale"', letter.html)

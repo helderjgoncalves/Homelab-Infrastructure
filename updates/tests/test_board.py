@@ -57,7 +57,7 @@ class BoxTests(StateTests):
         self.assertLess(content.index("Home Assistant"), content.index("OpenCloud"))
         self.assertIn('2026.11.4 → <a href="https://example.test/h" target="_blank" rel="noreferrer">2026.12.1</a>', content)
         self.assertIn("The utility_meter &lt;state&gt; changes.", content)
-        self.assertIn('<span class="updates-tag">Breaking · AI</span>', content)
+        self.assertIn('<span class="updates-tag tone-warn">Breaking · AI</span>', content)
         self.assertIn("Today", content)
 
     def test_what_goes_in_by_itself_or_is_not_decided_is_not_listed(self):
@@ -76,7 +76,7 @@ class BoxTests(StateTests):
         self.assertTrue(box["content"].startswith('<details class="updates-box"><summary>'))
         self.assertEqual(box["content"].count("<li>"), 1)
         self.assertIn('<a href="https://example.test/2" target="_blank" rel="noreferrer">v3.7.17 → v3.7.19</a>', box["content"])
-        self.assertIn("Safe · AI", box["content"])
+        self.assertIn('<span class="updates-tag tone-ok">Safe · AI</span>', box["content"])
         self.assertEqual(self.update(today=TODAY + timedelta(days=6))["content"].count("<li>"), 1)
         self.assertEqual(self.update(today=TODAY + timedelta(days=7)), {"title": "", "content": ""})
 

@@ -28,6 +28,8 @@ STALE_DAYS = 14
 # Goes in by itself, or is not decided yet.
 WAITING = {"auto", "wait", "pending", "busy"}
 NOTE_LENGTH = 220
+# Each tag's tone, as in the mail: green when Workers AI let it in, amber for a break, blue for a hand or a shadow verdict.
+TONES = {"Safe · AI": "ok", "Breaking · AI": "warn", "Breaking": "warn", "By hand": "info", "Shadow": "info"}
 # update.sh reads the version of each app that is not a container.
 HOST_VERSION = {"qts": ("QTS_VERSION", "QTS_BUILD"), "plex": ("PLEX_VERSION",), "tailscale": ("TAILSCALE_VERSION",)}
 FIELDS = 8
@@ -146,16 +148,21 @@ def _latest(recent: list[Done]) -> list[Done]:
 
 def _pending_item(row: Pending) -> str:
     version = f"{_escape(row.running)} → {_link(row.url, row.available)}" if row.running else _link(row.url, row.available)
-    tag = f'<span class="updates-tag">{_escape(row.tag)}</span>' if row.tag else ""
+    tag = _tag(row.tag)
     note = f'<div class="updates-note">{_escape(row.note)}</div>' if row.note else ""
     return _item(row.key, f'<span class="updates-version">{version}</span>{tag}{note}')
 
 
 def _done_item(item: Done, today: date) -> str:
     version = _link(item.url, _bump_detail(Bump(item.key, item.before, item.after)))
-    tag = {"ai": "Safe · AI", "hand": "By hand"}.get(item.how, "")
-    tag = f'<span class="updates-tag">{tag}</span>' if tag else ""
+    tag = _tag({"ai": "Safe · AI", "hand": "By hand"}.get(item.how, ""))
     return _item(item.key, f'<span class="updates-version">{version}</span>{tag}<span class="updates-when">{_when(item.day, today)}</span>')
+
+
+def _tag(label: str) -> str:
+    if not label:
+        return ""
+    return f'<span class="updates-tag tone-{TONES.get(label, "quiet")}">{_escape(label)}</span>'
 
 
 def _item(key: str, rest: str) -> str:

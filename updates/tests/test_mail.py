@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import unittest
 import urllib.error
@@ -9,7 +10,7 @@ import urllib.parse
 import urllib.request
 from unittest import mock
 
-from updater.mail import Bump, Issue, Notice, failure_letter, pinned_letter, send
+from updater.mail import ICONS, Bump, Issue, Notice, failure_letter, pinned_letter, send
 from updater.releases import newer, parse_version
 from updater.runtime import api_prefix, unused_image_prune_path
 
@@ -46,7 +47,7 @@ class MailTests(unittest.TestCase):
         )
         self.assertEqual(letter.subject, "Homelab update")
         self.assertLess(letter.html.index("Updated"), letter.html.index("Newer releases"))
-        self.assertIn('src="https://raw.githubusercontent.com/helderjgoncalves/Homelab-Infrastructure/main/updates/icons/traefik.png"', letter.html)
+        self.assertIn('src="cid:icon-traefik"', letter.html)
         self.assertIn("v3.7.18 → v3.7.19", letter.text)
         self.assertNotIn("latest → latest", letter.html)
 
@@ -54,18 +55,21 @@ class MailTests(unittest.TestCase):
         letter = failure_letter([Issue("traefik", "The new image did not become healthy. The previous image was restored.")])
         self.assertEqual(letter.subject, "Container update failed")
         self.assertIn("Traefik", letter.html)
-        self.assertIn('src="https://raw.githubusercontent.com/helderjgoncalves/Homelab-Infrastructure/main/updates/icons/traefik.png"', letter.html)
+        self.assertIn('src="cid:icon-traefik"', letter.html)
         self.assertIn("previous image was restored", letter.text)
 
-    def test_the_mail_links_its_icons_and_attaches_nothing(self):
+    def test_the_mail_embeds_its_icons_and_links_no_image(self):
         letter = failure_letter([Issue("traefik", "The new image did not become healthy. The previous image was restored.")])
         response = mock.MagicMock(status=200)
         response.__enter__.return_value = response
         with mock.patch("updater.mail.urllib.request.urlopen", return_value=response) as opened:
             send(letter, {"RESEND_FROM": "updates@example.test", "RESEND_TO": "me@example.test", "RESEND_API_KEY": "key"})
         body = json.loads(opened.call_args.args[0].data)
-        self.assertNotIn("attachments", body)
-        self.assertNotIn("cid:", body["html"])
+        self.assertNotIn("raw.githubusercontent.com", body["html"])
+        self.assertIn("Sent by the container updater on the NAS.", body["html"])
+        [attachment] = body["attachments"]
+        self.assertEqual((attachment["filename"], attachment["content_id"]), ("traefik.png", "icon-traefik"))
+        self.assertEqual(base64.b64decode(attachment["content"]), (ICONS / "traefik.png").read_bytes())
 
     def test_api_version_follows_the_daemon_minimum(self):
         self.assertEqual(api_prefix({"ApiVersion": "1.46", "MinAPIVersion": "1.24"}), "/v1.41")
