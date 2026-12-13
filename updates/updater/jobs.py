@@ -935,7 +935,8 @@ def _move(morning: Morning, judge: auto.Judge, app: App, infos: list[Container],
         restore()
         raise
     log(f"{app.key} updated to {version}, by itself")
-    reason = " ".join(verdict.reasons)
+    # An answer with no reasons still let it in: the mail and the box tag it Safe · AI by the reason.
+    reason = " ".join(verdict.reasons) or "Workers AI found nothing to do by hand."
     if edits:
         error = auto.commit(docker, edits, f"{app.key}: {_tags(changed)}", f"{label} went in by itself. {reason}".strip())
         if error:

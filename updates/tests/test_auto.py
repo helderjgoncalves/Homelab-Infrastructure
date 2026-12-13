@@ -211,6 +211,12 @@ class OutsideAutoTests(AutoCase):
         self.assertIn("quoted words the notes it was shown don't have", notice.reasons[0])
         self.assertEqual(self.journal()[0]["again"], {"error": "HTTP 500"})
 
+    def test_an_answer_with_no_reasons_is_still_tagged_as_checked_by_ai(self):
+        self.answer = Verdict("auto", ())
+        outcome = self.collect()
+        self.assertEqual([bump.reason for bump in outcome.bumps], ["Workers AI found nothing to do by hand."])
+        self.assertEqual(outcome.bumps[0].tag, ("Safe · AI", "m-ok"))
+
     def test_a_reason_quoting_the_notes_goes_in(self):
         self.answer = Verdict("auto", ("“Faster   ROUTING.” and “- Fix a …crash” touch nothing set up.", 'It is "traefik".'))
         outcome = self.collect()
