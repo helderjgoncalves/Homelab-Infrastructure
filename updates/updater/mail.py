@@ -29,10 +29,10 @@ DARK = """
 .m-accent { color: #6fa3da !important; }
 .m-rule { border-top-color: #2a3242 !important; }
 .m-bad { color: #ffb4a2 !important; }
-.m-warn { background: #3a2a12 !important; color: #ffc26b !important; }
-.m-info { background: #1d2b40 !important; color: #8fbaf0 !important; }
-.m-quiet { background: #2a3242 !important; color: #a9b3c4 !important; }
-.m-ok { background: #12301d !important; color: #7ddc9b !important; }
+.m-warn { background: #3a2a12 !important; color: #ffc26b !important; border-color: #6b4b1c !important; }
+.m-info { background: #1d2b40 !important; color: #8fbaf0 !important; border-color: #2f4a70 !important; }
+.m-quiet { background: #2a3242 !important; color: #a9b3c4 !important; border-color: #3a4558 !important; }
+.m-ok { background: #12301d !important; color: #7ddc9b !important; border-color: #24573a !important; }
 """
 # On a phone the version moves under the name, so the text gets the whole width.
 PHONE = """
@@ -43,7 +43,7 @@ PHONE = """
 # A flag such as --api.dashboard.enabled stays on one line.
 FLAG = re.compile(r"(?<![\w-])(--?[A-Za-z][\w.=-]*)")
 # A tag's (background, text) in light mode; its class sets dark mode.
-TONES = {"m-warn": ("#ffefd2", "#8a4b00"), "m-info": ("#e1edfb", "#1e4f8a"), "m-quiet": ("#eef1f5", "#475569"), "m-ok": ("#dcf3e4", "#166534")}
+TONES = {"m-warn": ("#ffefd2", "#8a4b00", "#f3cf8f"), "m-info": ("#e1edfb", "#1e4f8a", "#b5cff0"), "m-quiet": ("#eef1f5", "#475569", "#d5dce6"), "m-ok": ("#dcf3e4", "#166534", "#a9dcbb")}
 
 # The updater's own rows. The apps' titles come from config.toml through use_titles.
 TITLES = {
@@ -331,7 +331,7 @@ def _table(rows: list[tuple]) -> str:
         (tag, tone), steps = more if more else (("", ""), ())
         border = "" if index == last else "border-bottom:1px solid #e3e8ef;"
         badge = (
-            f'<span class="{tone}" style="display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:11px;'
+            f'<span class="{tone}" style="display:inline-block;margin-left:6px;padding:0 7px;border:1px solid {TONES[tone][2]};border-radius:999px;font-size:11px;'
             f'line-height:1.5;font-weight:600;vertical-align:1px;background:{TONES[tone][0]};color:{TONES[tone][1]}">{_escape(tag)}</span>'
             if tag else ""
         )
