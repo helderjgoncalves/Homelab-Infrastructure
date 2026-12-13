@@ -139,6 +139,15 @@ class BoxTests(StateTests):
         self.assertEqual(content.count("<li>"), 1)
         self.assertEqual(self.update(today=TODAY + timedelta(days=2))["content"].count("<li>"), 1)
 
+    def test_what_went_in_by_hand_is_returned_once_for_the_mail(self):
+        self.docker.versions["opencloud-opencloud-1"] = "9.2.0"
+        self.assertEqual(board.update(self.docker, CONFIG, [], [], TODAY), [])
+        self.docker.images["opencloud-opencloud-1"] = "sha256:b"
+        self.docker.versions["opencloud-opencloud-1"] = "9.3.0"
+        found = board.update(self.docker, CONFIG, [], [], TODAY + timedelta(days=1))
+        self.assertEqual([(bump.key, bump.before, bump.after, bump.hand) for bump in found], [("opencloud-opencloud-1", "9.2.0", "9.3.0", True)])
+        self.assertEqual(board.update(self.docker, CONFIG, [], [], TODAY + timedelta(days=2)), [])
+
     def test_the_first_run_only_records_what_runs(self):
         self.docker.images["opencloud-opencloud-1"] = "sha256:b"
         self.assertEqual(self.update(), {"title": "", "content": ""})
@@ -186,6 +195,18 @@ class RunTests(MainCase):
     def test_a_dry_run_writes_nothing(self):
         update.main(["--dry-run"])
         self.assertFalse(board.BOARD.exists())
+
+    def test_the_sunday_mail_lists_what_went_in_by_hand(self):
+        hand = Bump("opencloud-opencloud-1", "9.2.0", "9.3.0", "https://example.test/o", hand=True)
+        with mock.patch.object(board, "update", return_value=[hand]):
+            update.main([])
+        self.assertEqual([(kept.key, kept.hand) for kept in update._load_bumps()], [("opencloud-opencloud-1", True)])
+        with mock.patch.dict("os.environ", {"UPDATE_TODAY": "2026-11-15", "UPDATE_WDAY": "7"}), \
+                mock.patch.object(board, "update", return_value=[]):
+            update.main(["--digest"])
+        letter = self.letters[-1]
+        self.assertIn("OpenCloud  9.2.0 → 9.3.0\n  Installed by hand.", letter.text)
+        self.assertIn("By hand", letter.html)
 
     def test_a_box_that_cannot_be_written_does_not_stop_the_run(self):
         with mock.patch.object(board, "update", side_effect=OSError("read-only")):

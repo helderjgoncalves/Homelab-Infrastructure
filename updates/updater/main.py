@@ -98,15 +98,17 @@ def main(argv: list[str]) -> int:
             notices = _notices(docker, config, _judge(docker, config, asking=False))
             if config.push != "off":
                 _push_releases(notices, dry)
-            _board(docker, config, notices, [], dry)
-            code = _send_report(notices, [], [], dry, weekly=True)
+            hand = _board(docker, config, notices, [], dry)
+            code = _send_report(notices, hand, [], dry, weekly=True)
             _weekly_prune(docker, dry)
             return code
         if "--notify-only" in argv:
             notices = _notices(docker, config, _judge(docker, config, asking=False))
             if config.push != "off":
                 _push_releases(notices, dry)
-            _board(docker, config, notices, [], dry)
+            hand = _board(docker, config, notices, [], dry)
+            if hand:
+                _save_bumps(merge_bumps(_load_bumps(), hand, _clock()[1]))
             return _send_notices(notices, dry)
         outcome = Outcome()
         # A dry run asks too, to show what Workers AI says, but keeps nothing.
@@ -131,8 +133,8 @@ def main(argv: list[str]) -> int:
             _push(outcome.bumps, dry)
         if config.push != "off":
             _push_releases(outcome.notices, dry)
-        _board(docker, config, outcome.notices, outcome.bumps, dry)
-        return _send_report(outcome.notices, outcome.bumps, outcome.issues, dry)
+        hand = _board(docker, config, outcome.notices, outcome.bumps, dry)
+        return _send_report(outcome.notices, outcome.bumps + hand, outcome.issues, dry)
     finally:
         if not dry:
             _unlock()
@@ -198,9 +200,10 @@ class Kept:
     url: str
     since: date
     reason: str = ""
+    hand: bool = False
 
     def as_bump(self) -> Bump:
-        return Bump(self.key, self.before, self.after, self.url, self.reason)
+        return Bump(self.key, self.before, self.after, self.url, self.reason, self.hand)
 
 
 def digest_due(today: date, kept: list[Kept], retry: bool = False, wday: int | None = None) -> bool:
@@ -217,9 +220,9 @@ def merge_bumps(kept: list[Kept], bumps: list[Bump], today: date) -> list[Kept]:
     for bump in bumps:
         previous = by_key.get(bump.key)
         if previous is None:
-            by_key[bump.key] = Kept(bump.key, bump.before, bump.after, bump.url, today, bump.reason)
+            by_key[bump.key] = Kept(bump.key, bump.before, bump.after, bump.url, today, bump.reason, bump.hand)
             continue
-        by_key[bump.key] = Kept(bump.key, previous.before, bump.after, bump.url or previous.url, previous.since, bump.reason)
+        by_key[bump.key] = Kept(bump.key, previous.before, bump.after, bump.url or previous.url, previous.since, bump.reason, bump.hand)
     return list(by_key.values())
 
 
@@ -268,13 +271,15 @@ def _send_notices(notices, dry: bool) -> int:
     return failed
 
 
-def _board(docker: Docker, config: Config, notices, bumps: list[Bump], dry: bool) -> None:
+def _board(docker: Docker, config: Config, notices, bumps: list[Bump], dry: bool) -> list[Bump]:
+    """The box in Homer, and what it found was installed by hand, which the Sunday mail lists too."""
     if dry:
-        return
+        return []
     try:
-        board.update(docker, config, notices, bumps, _clock()[1])
+        return board.update(docker, config, notices, bumps, _clock()[1])
     except Exception as exc:
         log(f"could not write the Updates box in Homer: {exc}")
+        return []
 
 
 def _notices(docker: Docker, config: Config, judge: Judge | None = None) -> list:
@@ -493,14 +498,14 @@ def _load_bumps() -> list[Kept]:
     kept: list[Kept] = []
     for line in BUMPS.read_text().splitlines():
         parts = line.split("\t")
-        if len(parts) not in (5, 6):
+        if len(parts) not in (5, 6, 7):
             continue
         key, before, after, url, raw = parts[:5]
         try:
             since = date.fromisoformat(raw)
         except ValueError:
             continue
-        kept.append(Kept(key, before, after, url, since, parts[5] if len(parts) == 6 else ""))
+        kept.append(Kept(key, before, after, url, since, parts[5] if len(parts) > 5 else "", len(parts) == 7 and parts[6] == "hand"))
     return kept
 
 
@@ -509,7 +514,8 @@ def _save_bumps(kept: list[Kept]) -> None:
         BUMPS.unlink(missing_ok=True)
         return
     _write(BUMPS, "".join(
-        f"{item.key}\t{item.before}\t{item.after}\t{item.url}\t{item.since.isoformat()}" + (f"\t{' '.join(item.reason.split())}" if item.reason else "") + "\n"
+        f"{item.key}\t{item.before}\t{item.after}\t{item.url}\t{item.since.isoformat()}"
+        + (f"\t{' '.join(item.reason.split())}" if item.reason or item.hand else "") + ("\thand" if item.hand else "") + "\n"
         for item in kept
     ))
 

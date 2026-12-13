@@ -143,6 +143,8 @@ class Bump:
     # What Workers AI said when it let a release past its tag or a held major go in by itself (auto in config.toml); the
     # mail shows only that it did, the journal keeps what it said.
     reason: str = ""
+    # Installed by hand, not by the updater: the Updates box in Homer saw its app run a new image.
+    hand: bool = False
 
     @property
     def title(self) -> str:
@@ -150,10 +152,14 @@ class Bump:
 
     @property
     def detail(self) -> str:
+        if self.hand:
+            return "Installed by hand."
         return "Safe, checked by AI." if self.reason else ""
 
     @property
     def tag(self) -> tuple[str, str]:
+        if self.hand:
+            return "By hand", "m-info"
         return ("Safe · AI", "m-ok") if self.reason else ("", "")
 
 

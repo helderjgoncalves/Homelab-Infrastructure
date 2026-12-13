@@ -57,11 +57,13 @@ class Done:
     how: str = ""
 
 
-def update(docker: Docker, config: Config, notices: list[Notice], bumps: list[Bump], today: date) -> None:
+def update(docker: Docker, config: Config, notices: list[Notice], bumps: list[Bump], today: date) -> list[Bump]:
+    """Writes the box, and returns the installs it found were made by hand since the last run, for the Sunday mail."""
     if not BOARD.parent.is_dir():
-        return
+        return []
     recent = [item for item in _load_recent() if 0 <= (today - item.day).days < DAYS]
     recent += [Done(today, bump.key, bump.before, bump.after, bump.url, "ai" if bump.reason else "") for bump in bumps]
+    known = len(recent)
     bumped = {bump.key for bump in bumps}
     rows: dict[str, Pending] = {}
     for notice in notices:
@@ -95,6 +97,7 @@ def update(docker: Docker, config: Config, notices: list[Notice], bumps: list[Bu
         running[key] = (install, version)
     _save(rows, recent, running)
     _publish(render(list(rows.values()), recent, today))
+    return [Bump(item.key, item.before, item.after, item.url, hand=True) for item in recent[known:]]
 
 
 def render(rows: list[Pending], recent: list[Done], today: date) -> dict[str, str]:
