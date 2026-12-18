@@ -705,6 +705,26 @@ class RunnerAutoTests(AutoCase):
         self.assertEqual(seen, ["homer", "dockge"])
 
 
+class HomerAutoTests(AutoCase):
+    """Homer's own files go with its notes, so a change to what the image serves is checked against what it loads."""
+
+    def test_the_dashboard_files_are_shown_with_the_notes(self):
+        path = self.compose_file("homer", "services:\n  homer:\n    image: b4bz/homer:v26.12.1\n")
+        docker = FileDocker({"homer": Box("b4bz/homer:v26.12.1", "old", "homer", "homer", (str(path),))}, {"b4bz/homer:v26.12.2": "new"}, {"old": "v26.12.1", "new": "v26.12.2"})
+        docker.paths[("homer", "/www/assets/config.yml")] = b"message:\n  url: assets/updates.json\nlogo: assets/logo.svg\n"
+        docker.paths[("homer", "/www/assets/custom.css")] = b".updates-box { margin: 0; }\n"
+        config = replace(CONFIG, apps={"homer": APPS["homer"]})
+        releases = [noted("v26.12.1", 11), noted("v26.12.2", 1, "## Behaviour changes\n- **Blocked files**: hidden paths answer 403.")]
+        outcome = Outcome()
+        with mock.patch.object(jobs, "github_releases", return_value=releases):
+            jobs.collect_outside(docker, config, set(docker.boxes), outcome.notices, None, self.judge(docker), jobs.Morning(docker, config, True, outcome))
+        self.assertEqual(len(self.asked), 1)
+        shown = verdict.messages(self.asked[0])[1]["content"]
+        self.assertIn("/www/assets/config.yml", shown)
+        self.assertIn("url: assets/updates.json", shown)
+        self.assertIn(".updates-box { margin: 0; }", shown)
+
+
 class HomeAssistantPatchTests(AutoCase):
     """A patch the 2026.11 tag takes by itself: asked about only when its notes mark a breaking change to something set up."""
 

@@ -260,6 +260,9 @@ releases = "github:bastienwirtz/homer"
 tag_prefix = "v"
 # Calendar versions, like Home Assistant: the compose file pins the exact one, and Workers AI decides on each release.
 auto = "on"
+# Every file the dashboard loads from ./assets is named in these two, so a change to what the image serves can be
+# checked against them. Neither holds a secret.
+context_files = ["/www/assets/config.yml", "/www/assets/custom.css"]
 
 # media-automation. linuxserver publishes no major tag, so these follow
 # latest with hold_major.

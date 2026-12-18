@@ -395,3 +395,4 @@ class AutoConfigTests(unittest.TestCase):
         for key in ("immich", "traefik", "opencloud-opencloud-1", "mosquitto", "qbittorrent"):
             self.assertNotIn(key, modes)
         self.assertNotIn("/app/data/configuration.yaml", APPS["zigbee2mqtt"].context_files)
+        self.assertEqual(APPS["homer"].context_files, ("/www/assets/config.yml", "/www/assets/custom.css"))

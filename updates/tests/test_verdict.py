@@ -151,6 +151,15 @@ class ShownTextTests(unittest.TestCase):
                 self.assertEqual(auto.misquoted(Verdict("auto", (reason,)), shown), wrong)
         self.assertEqual(auto.misquoted(Verdict("auto", (), ('Set "sanitize: false" in config.yml.',)), shown), ["sanitize: false"])
 
+    def test_a_quote_with_escaped_quotes_is_checked_whole(self):
+        shown = '<notes>\n  ```yaml\n  logo:\n    light: "assets/logo.png"\n  ```\n</notes>'
+        for reason, wrong in (
+            ('The highlight "light: \\"assets/logo.png\\"" only adds new logos.', []),
+            ('The highlight "light: \\"assets/logo-dark.png\\"" only adds new logos.', ['light: "assets/logo-dark.png"']),
+        ):
+            with self.subTest(reason=reason):
+                self.assertEqual(auto.misquoted(Verdict("auto", (reason,)), shown), wrong)
+
     def test_an_answer_with_no_message_is_no_answer(self):
         with self.assertRaises(VerdictError):
             verdict._content({"choices": [{"message": "text"}]})

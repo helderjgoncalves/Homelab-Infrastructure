@@ -54,6 +54,8 @@ BLOCK = re.compile(r"[|>][-+0-9]*[ \t]*(?:#.*)?$")
 RETRY_DAYS = 3
 # Words an answer quotes, as the prompt asks it to quote the note line behind a reason. Shorter ones are names, not lines.
 QUOTED = re.compile(r"[\"“”]([^\"“”]{8,300})[\"“”]")
+# A quote of a line that has quotes of its own escapes them, as JSON does: "light: \"assets/logo.png\"".
+ESCAPED_QUOTE = "\x00"
 ELLIPSIS = re.compile(r"\.\.\.|…")
 CARRIED = "{version} was held for breaking changes, and this update would install it too."
 MISQUOTED = "Workers AI quoted words the notes it was shown don't have (“{quote}”), so its reasons can't be checked."
@@ -388,7 +390,8 @@ def misquoted(answer: Verdict, shown: str) -> list[str]:
     haystack = _comparable(shown)
     wrong = []
     for text in (*answer.reasons, *answer.actions):
-        for quote in QUOTED.findall(text):
+        for quote in QUOTED.findall(text.replace('\\"', ESCAPED_QUOTE)):
+            quote = quote.replace(ESCAPED_QUOTE, '"')
             pieces = [_comparable(piece).strip(" .,;:!?") for piece in ELLIPSIS.split(quote)]
             if any(len(piece) >= 8 and piece not in haystack for piece in pieces):
                 wrong.append(" ".join(quote.split()))
