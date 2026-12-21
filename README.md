@@ -22,7 +22,7 @@ One folder per stack at the repo root. Each is a self-contained Compose project 
 | [`homer/`](./homer/) | Static start page / service launcher | nginx + YAML (`assets/config.yml`); ~10–20 MB RAM, loopback `:8085` |
 | [`immich/`](./immich/) | Photo/video library + phone backup | Intel iGPU passthrough (`/dev/dri`); CPU machine-learning image |
 | [`media-automation/`](./media-automation/) | Media library automation — indexing, requests, fetching and retention | Single `DATA_DIR` mount for hardlinks; WebUIs on loopback; legacy download-client mounts in the gitignored override |
-| [`music/`](./music/) | Music library tools (not a stack) | `flac2aac.sh` converts lossless audio to Apple AAC in place; runs on a Mac against the share, needs Homebrew `ffmpeg` with `aac_at`. `yt-audio.sh` saves the original audio stream of a YouTube link, tagged, without re-encoding |
+| [`music/`](./music/) | Music library tools (not a stack) | The Mac-side scripts that take music from Soulseek, qBittorrent and YouTube into the Plex library: inventory, staging with store tags and covers, `flac2aac.sh` to Apple AAC, then copy and merge into the share. [`README.md`](./music/README.md) lists them by workflow step; the `curating-music-for-plex` skill and the intake folder's `AGENTS.md` are next to them |
 | [`ntfy/`](./ntfy/) | Push notification server | Alert sink for Kuma + Beszel; iOS via the ntfy.sh upstream relay |
 | `opencloud/` | File sync + collaboration suite | OpenCloud + Collabora + Keycloak + LDAP behind Traefik |
 | [`socket-proxy/`](./socket-proxy/) | Read-only Docker API for Uptime Kuma and the Beszel agent | GET only, on containers, images and info; Kuma uses `http://socket-proxy:2375`, the agent `127.0.0.1:2375` |

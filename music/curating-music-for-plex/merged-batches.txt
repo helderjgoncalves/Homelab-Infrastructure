@@ -1,0 +1,5 @@
+# One line per merged batch, appended by scripts/merge_batch.py --apply. The open batch is the last N plus one.
+Ready 41	2026-12-20	18 audio	DJ FOFO-JAH, Gee Smuney, Jordânia, Maninho
+Ready 42	2026-12-20	145 audio	Carol Biazin, Ivy Morais, IVYSON, IZA, Iza Eirado, Trinix, Various Artists
+Ready 43	2026-12-20	1921 audio	Al De Lory, Alex Torres, Anastacia, Asas da América, Atim, Black Pumas, Chocolate Armenteros, Chris Stapleton, Cristóvam, DJ Aly, Dj M&M, Elvis Crespo, Enlly Blue, Grover Washington, Jr., Grupo Frontera, Harry Styles, Hi-Gloss, Irma Thomas, James Blunt, James Last, Joe Strummer & The Mescaleros, José James, Jota.pê, João Gomes, KATO, Kewin Cosmos, King Bouji, Lean & Akai, Lenine, Lykke Li, Mariza, Michael Sembello, Mickey Then, Mixael Cabrera, Monsieur Periné, Poolside, Robin McKelle, Seal, Selena Gomez, The National, Tó Semedo, Versoix
+Ready 44	2026-12-21	634 audio	Ara Malikian, Arcade Fire, Irma Thomas, Jessie Ware, Lauryn Hill, Scissor Sisters, Silva, Vitor Kley

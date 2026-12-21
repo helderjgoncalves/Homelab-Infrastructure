@@ -1,113 +1,48 @@
-# flac2aac.sh
+# Music tools
 
-Converts lossless audio to Apple AAC (`.m4a`) in place, several files at a time.
-The goal is the best possible quality at AAC VBR q1. The source file is deleted
-only after the new file passes a length check.
+Every reusable script for getting music from Soulseek, qBittorrent and YouTube into the Plex library lives here. The workflow that uses them is the `curating-music-for-plex` skill (`~/.cursor/skills/curating-music-for-plex/SKILL.md`); the house rules are in `../AGENTS.md`.
 
-## Requirements
+Links point here from the places the workflow calls them, so the old commands keep working:
 
-- macOS
-- Homebrew `ffmpeg` and `ffprobe` with the `aac_at` encoder (Apple AudioToolbox):
-  `brew install ffmpeg`. The script refuses to run without `aac_at`.
-- Optional: GNU `parallel` (`brew install parallel`). Without it the script
-  uses `xargs`.
+- `complete/flac2aac.sh`, `complete/yt-audio.sh`, `complete/yt-audio.py`, `complete/yt_album.py`
+- `~/.cursor/skills/curating-music-for-plex/scripts/merge_batch.py` and `sync_batch.py`
 
-## Usage
+Python scripts run with the system `/usr/bin/python3` and load mutagen from `~/Library/Python/3.9/lib/python/site-packages`. `yt-audio` and `fixtrailer.py` use their own `.venv/` in this folder. `flac2aac.sh` and the YouTube tools need Homebrew `ffmpeg` (with AudioToolbox) and `yt-dlp`.
 
-```bash
-./flac2aac.sh [threads] <folder> [folder...]
-./flac2aac.sh -j <threads> <folder> [folder...]
-```
+## By workflow step
 
-- `threads` defaults to 4. A bare number counts as the thread count only when
-  no folder with that name exists.
-- Several folders in one run are fine, and so is `8 *` from the share root.
-  Non-folder arguments are skipped, not fatal.
-
-Examples:
-
-```bash
-./flac2aac.sh 8 "/path/Artist/[1977] Album"
-./flac2aac.sh -j 10 /path/Artist/*/
-TARGET_RATE=44100 ./flac2aac.sh 8 "/path/Artist/[1981] Album"
-```
-
-## Settings
-
-| Variable | Default | Values |
+| Step | Tool | What it does |
 |---|---|---|
-| `VBR_QUALITY` | `1` | `0` (maximum) to `14`. `1` is Apple quality 118. |
-| `TARGET_RATE` | `auto` | `auto`, `44100` or `48000` |
-| `VERIFY_TOLERANCE` | `0.10` | Allowed length difference in seconds |
+| 1. Inventory | `inv.py [dir]` | One line per folder with audio: count, formats, bit depth or bitrate, artist, album, year |
+| 1. Inventory | `flaccheck.py <dir>` | Per FLAC: OK, TRAILER (junk after the last sample) or TRUNC (audio cut short) |
+| 1. Inventory | `fixtrailer.py <file.flac>...` | Removes junk after the last sample, keeps tags and art, replaces the file only when the audio is identical |
+| 3. Curate | `stage_release.py <src> <batch> <albumartist> "<sub/[YYYY] Folder>" <itunesId> <country> [--source-cover] [--dry]` | Moves one release into the batch with iTunes tags, titles, totals, discs, guests and a 1200 px cover. Lists tracks that don't match the store |
+| 3. Curate | `dzplan.py <inv.txt> <plan.json>` | Drafts a `build.py` plan by matching each inventoried folder on Deezer |
+| 3. Curate | `build.py <plan.json> [--apply]` | Stages many releases from one plan: renames, tags, years, Deezer art, parks the listed losers |
+| 4. Art | `fixcovers.py <batch>` | Gives every release folder without `cover.jpg` art from Deezer, then iTunes |
+| 5. Convert | `flac2aac.sh <jobs> <dir>` | Lossless to AAC (true VBR q1) in place; deletes a source only after a 0.10 s length check. Docs: [flac2aac.md](flac2aac.md) |
+| 5. Convert | `redownload.py <batch> [--apply]` | After the converter: lists the lossless files it refused (damaged sources), and moves them to `../Redownload/` |
+| YouTube | `yt-audio.sh [-o dir] <url>...` | Original audio of a link as `.opus` or `.m4a`, tagged, never re-encoded. Docs: [yt-audio.md](yt-audio.md) |
+| YouTube | `yt_album.py <itunesId\|dz:deezerId> <country> <batch> [n=videoId...] [--dry]` | A whole release from YouTube, tagged with catalogue art. Flags `??` picks from other channels and `~~` lengths to trim |
+| 7. Share | `sync_batch.py "Ready N" "/Volumes/Shared/QBitTorrent/Ready N"` | Copies a batch to the share, matching names by NFC (openrsync fails on accents). Safe to rerun |
+| 9. Merge | `merge_batch.py <share batch> [--apply]` | Dry run, then the merge into `/Volumes/Shared/Music`; refuses collisions, verifies, logs the batch in the skill's `merged-batches.txt` |
+| 9. Merge | `yt_sourced.py <share batch> [--append]` | Lists the batch's YouTube tracks for `youtube-sourced-to-upgrade.txt`; `--append` adds the new lines. Run before the merge |
+| Plex | `plexq.py [-X PUT\|POST] <path>...` | Plex API requests over `ssh nas`; the token is read on the NAS and never printed |
+| Plex | `plexbulk.py < paths.txt > out.jsonl` | Many Plex GETs in one ssh session |
+| Plex | `plexposter.py < lines` | Uploads the largest cover in each listed folder as the Plex poster for a ratingKey |
 
-## What it converts
+## Typical batch
 
-The script scans these extensions: `flac m4a alac wav wave aiff aif aifc ape wv
-tta tak`. It decides what to do from the real codec of the first audio stream,
-not from the extension:
+```bash
+cd "/Users/helder.goncalves/Soulseek Downloads"
+/usr/bin/python3 tools/inv.py complete/<peer>
+/usr/bin/python3 tools/stage_release.py "complete/<peer>/<album>" "Ready N" "<Artist>" "[YYYY] <Album>" <itunesId> us --dry
+cd complete && ./flac2aac.sh 8 "../Ready N" && cd ..
+/usr/bin/python3 tools/redownload.py "Ready N" --apply
+/usr/bin/python3 tools/sync_batch.py "Ready N" "/Volumes/Shared/QBitTorrent/Ready N"
+python3 tools/merge_batch.py "/Volumes/Shared/QBitTorrent/Ready N"
+/usr/bin/python3 tools/yt_sourced.py "/Volumes/Shared/QBitTorrent/Ready N" --append
+python3 tools/merge_batch.py "/Volumes/Shared/QBitTorrent/Ready N" --apply
+```
 
-- Lossless (FLAC, ALAC, PCM, APE, WavPack, TTA, TAK, MLP, TrueHD, ALS,
-  Shorten): converts to AAC.
-- AAC: skips silently.
-- Other lossy (MP3, Vorbis, Opus, AC-3 and so on): skips, because re-encoding
-  lossy audio only loses more quality.
-
-These folders are never entered, at any depth and in any letter case:
-`incomplete`, `_ToDelete`, `flac-convert`, `@Recycle`.
-
-## How each file is processed
-
-1. **Sample rate.** aac_at accepts 44.1 and 48 kHz only. With `TARGET_RATE=auto`:
-   - 44.1, 88.2, 176.4 and 352.8 kHz become 44.1 kHz.
-   - 48, 96, 192 and 384 kHz become 48 kHz.
-   - Any other rate goes to whichever of the two is nearer. An unreadable
-     rate gets 44.1 kHz.
-
-   A file already at its target rate is not resampled. `TARGET_RATE=44100` or
-   `48000` sets one rate for every file.
-2. **Headroom.** Downsampling a master that peaks at full scale can push
-   samples above it, and those samples would clip. For every resampled file,
-   the script first measures the peak after the same resample. If the peak is
-   above −0.1 dBFS, it lowers the level by exactly that excess. Files that are
-   not resampled keep their original level.
-3. **Bit depth.** aac_at accepts 16-bit input only, so 24-bit sources go to
-   16-bit with triangular dither. 16-bit sources at their native rate pass
-   through unchanged.
-4. **Encode.** `aac_at`, true VBR, `-q:a 1` by default. Tags and a JPEG, PNG
-   or BMP cover come along into the `.m4a`. The output goes to a hidden
-   temporary file, `.<name>.aac-tmp.m4a`.
-5. **Length check.** The new file must be within `VERIFY_TOLERANCE` seconds of
-   the length the source declares. A damaged or truncated source fails here
-   and stays on disk.
-6. **Replace.** A `.m4a` source is replaced in place. Any other source gets a
-   new `.m4a` next to it, and the source is deleted. If a `.m4a` with the same
-   name already exists, the file is skipped before encoding.
-7. **Playlists.** After all files finish, `.m3u` and `.m3u8` entries that point
-   at a deleted source now point at the new `.m4a`. CRLF line endings are
-   kept.
-
-## Output
-
-Each file prints one of these lines:
-
-- `[START] flac → AAC: <name> (VBR q1, 96 kHz → 48 kHz)`
-- `[~] Lowering by 0.59 dB so the resample does not clip: <name>`
-- `[✓] Conversion successful, deleting: <file>` or `... replacing in place: <file>`
-- `[✗] Conversion error (rc=…, keeping original): <file>`, followed by ffmpeg's errors
-- `[✗] Length mismatch, keeping original: <file>`, with both lengths
-- `[!] Target already exists, skipping: <file>`
-
-At the end comes a summary. `conversions` and `over 320 kbps` always appear;
-the other lines appear only when the count is non-zero: `headroom adjustments`,
-`playlist entry fixes`, the `skip:` lines, `length check FAILURES` and
-`failures`.
-
-## Limits
-
-- A cover that MP4 can't hold (GIF, WebP) makes the encode fail, and the source
-  stays on disk.
-- When a file is lowered for headroom, any ReplayGain tags copy over unchanged,
-  so they are off by that amount (about a dB at most in practice).
-- Each resampled file takes one extra decode pass for the peak measurement.
-- An album with mixed source rates can end up with mixed 44.1 and 48 kHz files.
-- Ctrl-C stops the run, and any in-flight `.aac-tmp.m4a` files stay on disk.
+Writing to `/Volumes/Shared` needs the full-permission shell.

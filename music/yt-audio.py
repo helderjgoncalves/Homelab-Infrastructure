@@ -103,7 +103,7 @@ def download(url, folder):
         [
             YT_DLP,
             "--force-overwrites",
-            "-f", "ba",
+            "-f", "ba[acodec^=opus]/ba[acodec^=mp4a]/ba",
             "--no-mtime",
             "--write-thumbnail",
             "--convert-thumbnails", "jpg",
