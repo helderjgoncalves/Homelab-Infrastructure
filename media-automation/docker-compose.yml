@@ -6,6 +6,7 @@
 #   qbittorrent  : torrent client; Radarr/Sonarr reach it as qbittorrent:9080
 #   maintainerr  : deletes watched media by rule (Plex + Radarr/Sonarr)
 #   seerr        : request portal; per-season TV requests, local logins
+#   bazarr       : subtitles (PT-PT + EN) next to every Radarr/Sonarr import
 #
 # Storage: one data root (DATA_DIR) mounted as /data in Radarr, Sonarr and
 # qBittorrent, so imports are hardlinks rather than copies:
@@ -129,6 +130,40 @@ services:
         - curl
         - -fsS
         - http://127.0.0.1:8989/ping
+      interval: 180s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    logging: *logging
+
+  bazarr:
+    # linuxserver has no major tag: updates/ holds a new major and asks
+    # Workers AI about it. Dockge's Update would take it unchecked.
+    # Writes .srt files beside the media, so it needs the same /data mount
+    # and UID as Radarr and Sonarr. Plex picks the files up by folder scan.
+    image: lscr.io/linuxserver/bazarr:latest
+    container_name: bazarr
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=100
+      - UMASK=002
+      - TZ=Europe/Lisbon
+    volumes:
+      - ./appdata/bazarr:/config
+      - ${DATA_DIR:?set DATA_DIR in .env}:/data
+    ports:
+      - 127.0.0.1:6767:6767
+    networks:
+      - media
+    # Idles near 350m; embedded-subtitle scans run ffprobe/ffmpeg on top.
+    mem_limit: 768m
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -fsS
+        - http://127.0.0.1:6767/
       interval: 180s
       timeout: 5s
       retries: 3

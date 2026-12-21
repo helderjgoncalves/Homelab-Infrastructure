@@ -33,9 +33,9 @@ class SameAsBeforeConfigTests(unittest.TestCase):
     IMMEDIATE = {
         "traefik", "cloudflare-tunnel", "beszel", "beszel-agent", "socket-proxy", "uptime-kuma", "dockge",
         "homeassistant", "zigbee2mqtt", "mosquitto", "homer",
-        "radarr", "sonarr", "prowlarr", "qbittorrent", "maintainerr", "seerr",
+        "radarr", "sonarr", "prowlarr", "qbittorrent", "maintainerr", "seerr", "bazarr",
     }
-    HOLD_MAJOR = {"socket-proxy", "radarr", "sonarr", "prowlarr", "qbittorrent"}
+    HOLD_MAJOR = {"socket-proxy", "radarr", "sonarr", "prowlarr", "qbittorrent", "bazarr"}
     IMMICH = ("immich_server", "immich_machine_learning")
     APP_VERSION = {"uptime-kuma": "/app/package.json", "dockge": "/app/package.json", "maintainerr": "/opt/app/apps/server/package.json"}
     VERSION_COMMAND = {"cloudflare-tunnel": ("cloudflared", "--version")}
@@ -45,7 +45,7 @@ class SameAsBeforeConfigTests(unittest.TestCase):
         "cloudflare-tunnel": "Cloudflared", "beszel": "Beszel", "socket-proxy": "Socket proxy", "uptime-kuma": "Uptime Kuma",
         "dockge": "Dockge", "immich": "Immich", "plex": "Plex", "qts": "QTS", "homer": "Homer",
         "radarr": "Radarr", "sonarr": "Sonarr", "prowlarr": "Prowlarr", "qbittorrent": "qBittorrent",
-        "maintainerr": "Maintainerr", "seerr": "Seerr", "tailscale": "Tailscale",
+        "maintainerr": "Maintainerr", "seerr": "Seerr", "bazarr": "Bazarr", "tailscale": "Tailscale",
     }
     RELEASES = {
         "traefik": ("https://github.com/traefik/traefik/releases", True),
@@ -124,7 +124,7 @@ class SameAsBeforeConfigTests(unittest.TestCase):
         self.assertEqual(order, [
             "immich", "cloudflare-tunnel", "traefik", "uptime-kuma", "beszel", "socket-proxy", "adguard",
             "homeassistant", "zigbee2mqtt", "mosquitto", "homer",
-            "radarr", "sonarr", "prowlarr", "qbittorrent", "maintainerr", "seerr", "plex", "tailscale", "pinned", "outside", "dockge",
+            "radarr", "sonarr", "prowlarr", "qbittorrent", "maintainerr", "seerr", "bazarr", "plex", "tailscale", "pinned", "outside", "dockge",
         ])
 
 
@@ -389,7 +389,7 @@ class AutoConfigTests(unittest.TestCase):
 
     def test_the_shipped_config_says_which_apps_workers_ai_may_install(self):
         modes = {key: app.auto for key, app in APPS.items() if app.auto}
-        self.assertEqual({key for key, mode in modes.items() if mode == "on"}, {"uptime-kuma", "radarr", "sonarr", "prowlarr", "maintainerr", "seerr", "homeassistant", "homer", "beszel", "dockge"})
+        self.assertEqual({key for key, mode in modes.items() if mode == "on"}, {"uptime-kuma", "radarr", "sonarr", "prowlarr", "maintainerr", "seerr", "bazarr", "homeassistant", "homer", "beszel", "dockge"})
         self.assertEqual({key for key, mode in modes.items() if mode == "shadow"}, {"adguard", "zigbee2mqtt"})
         self.assertEqual([key for key, app in APPS.items() if app.critical and app.auto == "on"], [])
         for key in ("immich", "traefik", "opencloud-opencloud-1", "mosquitto", "qbittorrent"):

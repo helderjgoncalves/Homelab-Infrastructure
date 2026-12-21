@@ -328,6 +328,17 @@ tag_prefix = "v"
 auto = "on"
 rollback_files = ["/app/config/db", "/app/config/settings.json"]
 
+# Its API key lives in YAML, not config.xml, so there is no health_url.
+[apps.bazarr]
+title = "Bazarr"
+policy = "floating"
+containers = ["bazarr"]
+releases = "github:morpheus65535/bazarr"
+tag_prefix = "v"
+hold_major = true
+auto = "on"
+rollback_files = ["/config/db", "/config/config/config.yaml"]
+
 # Only while it runs. While someone watches, or a download or conversion runs, a release waits for the next morning.
 [apps.plex]
 title = "Plex"

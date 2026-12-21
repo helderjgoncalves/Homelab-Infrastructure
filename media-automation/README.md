@@ -12,6 +12,7 @@ Maintainerr deletes it again once watched.
 | Sonarr | `8989` | TV → `/data/media/tv` |
 | Maintainerr | `6246` | Deletes watched and never-watched media by rule, via Radarr/Sonarr |
 | Seerr | `5055` | Request portal: pick TV seasons; local logins for managed users |
+| Bazarr | `6767` | Subtitles (Portuguese (Portugal) + English) as `.srt` beside each import |
 
 All services share the `media` network and reach each other by container name.
 
@@ -29,7 +30,9 @@ The stack runs only when it is needed, and Home Assistant holds the rule.
 - **Start** (`docker start`) also asks Radarr and Sonarr to search for
   everything missing and for upgrades (cutoff unmet). While the stack is off
   their RSS sync misses releases, so every start searches. Seerr picks up new
-  Watchlist titles within 3 minutes of starting.
+  Watchlist titles within 3 minutes of starting. Bazarr is then asked to
+  search for missing subtitles: its own 6-hour schedule restarts with the
+  container, so it would never run inside a wake.
 - **Downloading** counts only items Radarr or Sonarr report as moving (or
   importing). A stalled torrent with no seeds is a warning there, so it never
   keeps the stack on; the next wake searches again.
@@ -206,5 +209,11 @@ Once qBittorrent is confirmed healthy with all torrents present, the old
   `plex.direct` address Maintainerr offers), Radarr
   (`http://radarr:7878`), Sonarr (`http://sonarr:8989`) and Seerr
   (`http://seerr:5055`), then create the rule groups in [Maintainerr](#maintainerr).
+- **Bazarr:** Forms login; allowed hosts `bazarr.example.com`, `127.0.0.1`,
+  `localhost`. Sonarr `sonarr:8989` and Radarr `radarr:7878` with their API
+  keys, sync every 15 minutes. One languages profile, Portuguese (`pt`, not
+  Brazilian `pb`) + English, default for series and movies. Providers:
+  OpenSubtitles.com (account), YIFY Subtitles (movies), embedded subtitles.
+  Podnapisi's domain no longer resolves.
 - **Plex:** point the Movies and TV libraries at `$DATA_DIR/media/{movies,tv}`,
   keep "Scan my library automatically" on.

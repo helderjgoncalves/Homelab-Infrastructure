@@ -5,7 +5,8 @@
 # (binary_sensor.media_stack_needed); this script only does what it is told.
 #
 #   start   start the containers, then, in the background, sync the Plex
-#           Watchlist and search for everything missing in Radarr and Sonarr
+#           Watchlist and search for everything missing in Radarr and Sonarr,
+#           and for missing subtitles in Bazarr
 #   stop    stop the containers
 #   status  print "downloading" or "idle"
 #
@@ -18,7 +19,7 @@
 D=/usr/local/bin/docker
 STACK=$(cd "$(dirname "$0")/.." && pwd)
 LOG=$STACK/state/power.log
-CONTAINERS="qbittorrent prowlarr radarr sonarr seerr maintainerr"
+CONTAINERS="qbittorrent prowlarr radarr sonarr seerr maintainerr bazarr"
 
 log() {
   mkdir -p "$STACK/state"
@@ -54,17 +55,28 @@ downloading() {
         or .trackedDownloadState == "importing"))' > /dev/null 2>&1
 }
 
+# YAML may quote the key, so the quotes are dropped.
+bazarr_key() {
+  sed -n "/^auth:/,/^[a-z]/s/^  apikey: *[\"']\{0,1\}\([^\"']*\).*/\1/p" \
+    "$STACK/appdata/bazarr/config/config.yaml"
+}
+
+# wait_for <port> <path>: up to 5 minutes for the app to answer.
+wait_for() {
+  i=0
+  until curl -fsS -m 5 "http://127.0.0.1:$1$2" > /dev/null 2>&1; do
+    i=$((i + 1))
+    if [ "$i" -ge 60 ]; then
+      log "search: port $1 did not answer within 5 minutes, gave up"
+      return 1
+    fi
+    sleep 5
+  done
+}
+
 search() {
   for port in 9696 7878 8989; do
-    i=0
-    until curl -fsS -m 5 "http://127.0.0.1:$port/ping" > /dev/null 2>&1; do
-      i=$((i + 1))
-      if [ "$i" -ge 60 ]; then
-        log "search: port $port did not answer within 5 minutes, gave up"
-        return 1
-      fi
-      sleep 5
-    done
+    wait_for "$port" /ping || return 1
   done
   for command in ImportListSync MissingMoviesSearch CutoffUnmetMoviesSearch; do
     api radarr 7878 /api/v3/command "{\"name\":\"$command\"}" > /dev/null || log "search: radarr $command failed"
@@ -73,6 +85,19 @@ search() {
     api sonarr 8989 /api/v3/command "{\"name\":\"$command\"}" > /dev/null || log "search: sonarr $command failed"
   done
   log "search: watchlist sync, missing and cutoff unmet search queued"
+  subtitle_search
+}
+
+# Bazarr's own missing-subtitle search runs at most every 6 hours, counted
+# from its start, so it never fires inside a wake window. Kept after the
+# Radarr/Sonarr search so a broken Bazarr cannot hold that up.
+subtitle_search() {
+  wait_for 6767 / || return 1
+  for task in wanted_search_missing_subtitles_movies wanted_search_missing_subtitles_series; do
+    curl -fsS -m 10 -X POST -H "X-API-KEY: $(bazarr_key)" \
+      "http://127.0.0.1:6767/api/system/tasks?taskid=$task" > /dev/null || log "search: bazarr $task failed"
+  done
+  log "search: missing subtitles search queued"
 }
 
 # An argument wins over SSH_ORIGINAL_COMMAND: start runs "search" in the

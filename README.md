@@ -134,6 +134,19 @@ Why external: running our own MTA on a residential IP is a losing game (RBLs, po
 - **Image tags.** Databases are pinned by digest, because an unattended major bump can migrate data irreversibly. Critical services (AdGuard, Home Assistant, Zigbee2MQTT, Mosquitto) track a minor (`:v1.0`, `:2026.11`) and take its patches; other services, Traefik included, track a major (`:v3`, `:2`) or `:latest`. [`updates/`](./updates/) pulls them each morning, one app at a time, and rolls an app back if it does not become healthy. Immich tracks `:v3`, never rolled back. [`updates/config.toml`](./updates/config.toml) says which app gets which. A release past an app's tag goes in the weekly update mail and is moved to by hand after reading its notes.
 - **Stack-relative paths.** Because each stack folder *is* the Dockge stack dir, runtime data lives next to the compose file (`./data`, `./appdata`, …). Host-specific paths (shares, external media) are passed in via env vars (`UPLOAD_LOCATION`, `QBT_DOWNLOADS_DIR`, …) so the compose stays portable across hosts.
 
+### Adding a service
+
+Each step's details live in the linked README.
+
+1. **Compose:** a service in its stack's `docker-compose.yml`, shaped like its neighbours: web port on `127.0.0.1`, `mem_limit`, a `healthcheck`, the stack's log rotation, state in `./appdata`. New variables go in `.env.example`.
+2. **Power** (`media-automation/` only): add the container to `CONTAINERS` in [`scripts/power.sh`](./media-automation/scripts/power.sh), or it stays off; anything that must run on each wake goes in its `search`.
+3. **Route:** a router and a service in `traefik/dynamic/routes.yml`, `private` unless it is meant to be public. If the app checks the Host header, allow its hostname.
+4. **Start page:** a tile in `homer/assets/config.yml`, after the route exists.
+5. **Updates:** a table in [`updates/config.toml`](./updates/README.md) and a 64×64 icon as `updates/icons/<key>.png` (the dashboard-icons PNG, `sips -Z 64`); the tests fail without it. Check with `updates/update.sh --check`.
+6. **Login:** turn on the app's own login unless it has nothing to protect; `private` only limits who reaches it.
+7. **Docs:** the stack's README (service table and setup), and the [Stacks](#stacks) table for a new stack.
+8. **Monitoring:** an Uptime Kuma monitor for an always-on service; a stack that sleeps has none.
+
 ---
 
 ## What is not in Git
